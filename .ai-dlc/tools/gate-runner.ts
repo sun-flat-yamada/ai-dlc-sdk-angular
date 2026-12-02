@@ -12,7 +12,7 @@
  *   npm run aidlc:gate -- --json                # machine-readable result
  *   npm run aidlc:gate -- --mutation            # also run the mutation check when Gate 4 passes
  */
-import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -30,6 +30,7 @@ import {
 import { DependencyGuard } from './lib/dependency-guard.js';
 import { RepositoryGuard } from './lib/repository-guard.js';
 import { exec, stripAnsi, tail } from './lib/exec.js';
+import { harnessCommand } from './lib/toolchain.js';
 import { isMain, log, rel, runCli } from './lib/cli.js';
 import { enforceSandbox } from './lib/sandbox.js';
 import { EVALUATED_ANNOTATION, KILLED_ANNOTATION } from './lib/mutants.js';
@@ -38,6 +39,10 @@ import {
   caseIdsInTitle,
   parseBuildErrors,
   parseCoverageSummary,
+  parseCoverageTextSummary,
+  parseKarmaFailures,
+  parseKarmaTotals,
+  parseLcov,
   parseLintErrors,
   parsePlaywrightReport,
   parseVitestFailures,
@@ -82,13 +87,31 @@ function skipped(gate: GateName, summary: string): GateResult {
   return { gate, status: 'skipped', durationMs: 0, summary, failures: [] };
 }
 
+/** The gate's command line on the Node it asks for (`node: harness` → lib/toolchain.ts). */
+export function gateCommand(gate: Pick<GateConfig, 'command' | 'node'>): string[] {
+  return gate.node === 'harness' ? harnessCommand(gate.command) : [...gate.command];
+}
+
 async function runCommand(paths: AidlcPaths, gate: GateConfig, echo: boolean) {
-  return exec(gate.command, {
+  return exec(gateCommand(gate), {
     cwd: paths.root,
     timeoutMs: gate.timeoutMinutes * 60_000,
     echo,
     killProcessGroup: true,
   });
+}
+
+/** Coverage from an `lcov.info` written since `since`, in `dir` or else under `coverage/`. */
+function freshLcov(root: string, dir: string, since: number) {
+  for (const base of [dir, path.join(root, 'coverage')]) {
+    if (!existsSync(base)) continue;
+    const found = readdirSync(base, { recursive: true, encoding: 'utf8' })
+      .filter((f) => path.basename(f) === 'lcov.info')
+      .map((f) => path.join(base, f))
+      .find((f) => statSync(f).mtimeMs >= since - 1000);
+    if (found) return parseLcov(readFileSync(found, 'utf8'));
+  }
+  return undefined;
 }
 
 /** A TCP port on localhost that nothing listens on right now. */
@@ -158,11 +181,15 @@ export async function runUnitGate(
   const gate = config.gates.unit;
   const summaryFile = gate.coverage ? path.join(paths.root, gate.coverage.summaryFile) : undefined;
   if (summaryFile) rmSync(summaryFile, { force: true });
+  const started = Date.now();
   const r = await runCommand(paths, gate, echo);
-  const failures = r.exitCode === 0 ? [] : parseVitestFailures(r.output);
   const output = stripAnsi(r.output);
-  const passed = Number(/Tests\s+(?:\d+ failed \| )?(\d+) passed/.exec(output)?.[1] ?? 0);
-  const failed = Number(/Tests\s+(\d+) failed/.exec(output)?.[1] ?? 0);
+  const karma = parseKarmaTotals(output);
+  const failures =
+    r.exitCode === 0 ? [] : karma ? parseKarmaFailures(output) : parseVitestFailures(r.output);
+  const passed =
+    karma?.passed ?? Number(/Tests\s+(?:\d+ failed \| )?(\d+) passed/.exec(output)?.[1] ?? 0);
+  const failed = karma?.failed ?? Number(/Tests\s+(\d+) failed/.exec(output)?.[1] ?? 0);
   const metrics: Record<string, number> = { passed, failed };
   if (r.exitCode !== 0) {
     return {
@@ -176,7 +203,13 @@ export async function runUnitGate(
     };
   }
   if (gate.coverage && summaryFile) {
-    if (!existsSync(summaryFile)) {
+    // Karma setups write no coverage-summary.json unless json-summary is configured: fall back to
+    // the text summary it prints, then to an lcov.info this run wrote.
+    const fallback = existsSync(summaryFile)
+      ? undefined
+      : (parseCoverageTextSummary(output) ??
+        freshLcov(paths.root, path.dirname(summaryFile), started));
+    if (!existsSync(summaryFile) && !fallback) {
       return {
         gate: 'unit',
         status: 'fail',
@@ -185,13 +218,14 @@ export async function runUnitGate(
         failures: [
           {
             where: rel(paths.root, summaryFile),
-            message: 'Run the unit tests with coverage (json-summary reporter).',
+            message:
+              'Run the unit tests with coverage (json-summary, text-summary or lcov reporter).',
           },
         ],
         metrics,
       };
     }
-    const cov = parseCoverageSummary(readFileSync(summaryFile, 'utf8'));
+    const cov = fallback ?? parseCoverageSummary(readFileSync(summaryFile, 'utf8'));
     Object.assign(metrics, {
       coverageStatements: cov.statements,
       coverageBranches: cov.branches,
@@ -368,7 +402,7 @@ export async function runSubsystemGate(
   rmSync(reportFile, { force: true });
   // A fresh port per run: a server the agent left on the default port cannot answer for the app.
   const port = await freePort();
-  const r = await exec(gate.command, {
+  const r = await exec(gateCommand(gate), {
     cwd: paths.root,
     timeoutMs: gate.timeoutMinutes * 60_000,
     echo,
@@ -508,7 +542,7 @@ export async function runMutationCheck(
   const reportFile = path.join(paths.root, gate.mutation.reportFile);
   rmSync(reportFile, { force: true });
   const port = await freePort();
-  const r = await exec(gate.command, {
+  const r = await exec(gateCommand(gate), {
     cwd: paths.root,
     timeoutMs: gate.timeoutMinutes * 60_000,
     echo,

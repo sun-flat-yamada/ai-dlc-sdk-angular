@@ -68,6 +68,43 @@ Review in this order: `final-quality-gate.md` → `unresolved-issues.md` (if any
 - [ ] Record the human time spent on input preparation and review in `qcd.aiDlcHumanHours`.
 - [ ] Repeat with 2-3 requirements before drawing conclusions (one run is an anecdote).
 
+## Older Angular versions
+
+The SDK's sample is Angular 22 and the sandbox runs Node.js 24, but the installer adapts to the Angular
+the target uses (checked with Angular 12 on Node 14). `npm run aidlc:env` (also `-- --target <path>` from
+the SDK, or `-- --json`) shows what a workspace needs:
+
+```text
+Angular: 12.2.17
+Node.js the project needs: ^12.14.0 || ^14.15.0
+  project commands run on: v14.21.3 (fits)
+  harness runs on: v24.15.0 (does not fit: the project needs its own Node, e.g. PROJECT_NODE_VERSION "14")
+Unit tests: karma (@angular-devkit/build-angular:karma)
+Gate commands that fit:
+  unit:  npx ng test --watch=false --code-coverage --browsers=ChromeHeadless
+```
+
+What the installer does from that:
+
+| Topic | Current Angular | Older Angular (example: 12) |
+| --- | --- | --- |
+| Gate commands | defaults | from `angular.json`: Karma `--watch=false --code-coverage --browsers=ChromeHeadless`, Jest `--coverage`; the lint gate is turned off when there is no lint target (Angular 12+ ships without one) |
+| Node.js | one: the sandbox's | two: `PROJECT_NODE_VERSION` in `devcontainer.json` puts the project's Node first on `PATH` for `npm ci`, `ng build / lint / test / serve` and for the agent's own commands; the harness, Playwright and Copilot CLI run on the sandbox's Node (`aidlc-node`) |
+| Harness dependencies | devDependencies of the project | `.ai-dlc/package.json` (installed with the sandbox's Node, in its own volume); the project's `package.json` gets only the `aidlc:*` scripts, its lockfile stays untouched |
+| Subsystem tests | `npx playwright test …` | `npm run aidlc:subsystem` (Playwright on the sandbox's Node, `ng serve` on the project's) |
+| Coverage | `coverage-summary.json` | the same, else the text summary Karma prints, else `lcov.info` |
+| Karma's browser | - | `CHROME_BIN` is the sandbox's Playwright Chromium (`aidlc-chrome`) |
+| Agent | skills as written | the prompt's **Project toolchain** section names the version, the exact commands and which APIs exist; on Angular 12 it writes constructor injection, `NgModule` components, `*ngIf` and RxJS state instead of `inject()`, standalone, `@if` and signals |
+
+Notes:
+
+- `npm run aidlc:init-check` fails with the exact `PROJECT_NODE_VERSION` to set when the project's Node
+  does not fit its Angular (on Angular 12-13, Node 17+ also fails the build with
+  `ERR_OSSL_EVP_UNSUPPORTED`).
+- The host launcher (`npm run sandbox`) still needs Node.js 22.18+ on the host. If the host's default
+  Node is the project's old one, start the launcher with a newer Node (nvm, volta or fnm) for that command.
+- A Protractor or TSLint setup is kept as it is: the loop does not migrate the toolchain inside a feature.
+
 ## Troubleshooting
 
 | Symptom | Fix |

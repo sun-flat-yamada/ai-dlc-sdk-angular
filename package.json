@@ -58,6 +58,7 @@
     "aidlc:qcd": "tsx .ai-dlc/tools/qcd-calculator.ts",
     "aidlc:sample-excel": "tsx .ai-dlc/tools/samples/generate-sample-excel.ts",
     "aidlc:install": "tsx .ai-dlc/tools/install.ts",
+    "aidlc:env": "tsx .ai-dlc/tools/angular-env.ts",
     "aidlc:schemas": "tsx .ai-dlc/tools/write-schemas.ts"
   },
   "dependencies": {

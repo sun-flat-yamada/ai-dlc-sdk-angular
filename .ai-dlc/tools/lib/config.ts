@@ -6,10 +6,18 @@ import { z } from 'zod';
 /** A command line as an argument vector. The first element is the executable. */
 const commandSchema = z.array(z.string().min(1)).min(1);
 
+/**
+ * Which Node.js a gate command needs (lib/toolchain.ts). `project`: the Node first on PATH (the
+ * project Node of an old Angular). `harness`: the harness's own Node; a leading `node` or Node shim
+ * is started with it, while the processes the command starts (ng serve) still see the project Node.
+ */
+const gateNodeSchema = z.enum(['project', 'harness']);
+
 const gateSchema = z.object({
   enabled: z.boolean().default(true),
   command: commandSchema,
   timeoutMinutes: z.number().positive().default(20),
+  node: gateNodeSchema.default('project'),
 });
 
 const sandboxDefaults = {
@@ -98,6 +106,8 @@ export const configSchema = z.object({
     lint: gateSchema,
     unit: gateSchema.extend({ coverage: coverageSchema.optional() }),
     subsystem: gateSchema.extend({
+      /** Playwright runs on the harness Node; its web server (ng serve) on the project Node. */
+      node: gateNodeSchema.default('harness'),
       /** Playwright JSON reporter output. */
       reportFile: z.string(),
       /** Every Excel case must be covered by exactly-titled tests (`[<caseId>]`). */

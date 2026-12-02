@@ -99,6 +99,7 @@ agent from inside a sandbox user process:
 | TLS-inspecting proxy | Put its CA certificate as `.devcontainer/certs/<name>.crt` (git-ignored) and rebuild |
 | Debug without the firewall | `AIDLC_FIREWALL=off` on the host before `up`. The harness then refuses to run while `requireEgressFirewall: true` |
 | Different Copilot CLI / Playwright version | `build.args` in `devcontainer.json`. `PLAYWRIGHT_VERSION` must equal the locked `@playwright/test` (a harness test checks it) |
+| Older Angular that needs an older Node.js | `PROJECT_NODE_VERSION` in `build.args` (a major such as `"14"`, or `"14.21.3"`; `aidlc:install` sets it) and rebuild. It is installed to `/opt/project-node` from nodejs.org (checked against its `SHASUMS256.txt`) and put first on `PATH`; the image's Node stays as `aidlc-node` for the harness. See [adoption-guide.md](adoption-guide.md#older-angular-versions) |
 
 ## CI
 

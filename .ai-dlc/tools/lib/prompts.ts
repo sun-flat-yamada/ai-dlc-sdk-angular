@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { BoundaryPolicy, describePolicy } from './boundary.js';
 import { AidlcConfig, AidlcPaths } from './config.js';
 import { rel } from './cli.js';
 import { GateResult } from './telemetry.js';
+import { inspectAngular } from './angular-env.js';
 
 export const SKILLS = {
   context: '01-context-and-boundary',
@@ -83,6 +84,46 @@ ${bullet(listFiles(root, paths.inputs.uiBindings))}
 ${bullet(listFiles(root, paths.references))}`;
 }
 
+/**
+ * The target's Angular version, the Node its commands run on, the gate commands and the Angular APIs
+ * that version has. The skills are written for the current Angular; an older workspace (Angular 12)
+ * keeps its own idioms, and this section says which.
+ */
+function readScripts(root: string): Record<string, string> {
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+      scripts?: Record<string, string>;
+    };
+    return pkg.scripts ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function toolchainSection(paths: AidlcPaths, config: AidlcConfig): string {
+  const env = inspectAngular(paths.root, { angularProject: config.project.angularProject });
+  const cmd = (c: readonly string[]) => `\`${c.join(' ')}\``;
+  const gates = config.gates;
+  const unavailable = env.features.filter((f) => !f.available);
+  // With a project Node, Playwright must start on the harness Node: the installer adds this script.
+  const scripts = readScripts(paths.root);
+  const subsystem = scripts['aidlc:subsystem']
+    ? '`npm run aidlc:subsystem` (add `-- -g "<case ID>"` for one case)'
+    : cmd(gates.subsystem.command);
+  return `## Project toolchain (follow it over the examples in the skills)
+
+- Angular ${env.angular.version ?? 'unknown'}, TypeScript ${env.typescript.version ?? 'unknown'}, unit tests: ${env.unitRunner}${env.unitBuilder ? ` (\`${env.unitBuilder}\`)` : ''}.
+- Node.js on PATH for \`npm\` / \`npx\` / \`ng\`: ${env.node.project ?? 'unknown'} (Angular needs ${env.node.required ?? 'an unknown range'}). Do not switch it and do not install another Node.
+- Local checks, exactly as the gates run them:
+  - build: ${cmd(gates.build.command)}
+  - lint: ${gates.lint.enabled ? cmd(gates.lint.command) : '_(no linter configured; do not add one)_'}
+  - unit tests with coverage: ${cmd(gates.unit.command)}
+  - subsystem tests: ${subsystem}
+- Angular APIs to use in this version:
+${env.features.map((f) => `  - ${f.use}`).join('\n')}
+${unavailable.length ? `\nThis Angular version does not have ${unavailable.map((f) => f.id).join(', ')}. Wherever a skill names one of them, write the alternative above, in the style of the existing code.\n` : ''}`;
+}
+
 export function buildImplementPrompt(ctx: PromptContext): string {
   const { paths, config } = ctx;
   return `# AI-DLC task — iteration ${ctx.iteration} of ${ctx.maxIterations}: implement
@@ -102,6 +143,7 @@ Read each SKILL.md completely before starting that step.
 
 ${inputsSection(paths)}
 
+${toolchainSection(paths, config)}
 ## Boundary policy
 
 ${describePolicy(ctx.policy)}
@@ -110,7 +152,7 @@ ${GUARDRAILS}
 
 ## Definition of done for this iteration
 
-- \`npm run build\`, \`npm run lint\` and \`npm run test:coverage\` succeed.
+- The build, lint and unit test commands of the Project toolchain section succeed.
 - Every case in \`subsystem-cases.json\` has a passing Playwright test titled \`[<case ID>] ...\`.
 - The harness re-runs every gate after you finish; you do not need to report anything else.
 `;
@@ -128,7 +170,7 @@ function formatGate(result: GateResult): string {
 }
 
 export function buildFixPrompt(ctx: PromptContext, previous: readonly GateResult[]): string {
-  const { paths } = ctx;
+  const { paths, config } = ctx;
   const failed = previous.filter((g) => g.status === 'fail');
   const skippedGates = previous.filter((g) => g.status === 'skipped').map((g) => g.gate);
   return `# AI-DLC task — iteration ${ctx.iteration} of ${ctx.maxIterations}: fix
@@ -143,6 +185,7 @@ ${failed.map(formatGate).join('\n') || '_(no failing gate — previous gates wer
 ${skippedGates.length ? `\nGates not reached yet (they will run after the failing gate passes): ${skippedGates.map((g) => `\`${g}\``).join(', ')}.\n` : ''}
 ${inputsSection(paths)}
 
+${toolchainSection(paths, config)}
 ## Boundary policy
 
 ${describePolicy(ctx.policy)}

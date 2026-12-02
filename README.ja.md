@@ -96,6 +96,13 @@ npm run aidlc:install -- --target ../your-panel-app
 導入後は `boundary-policy.yaml` と `.ai-dlc/references/` を対象のコードベースに合わせて書き換えてください。
 詳しくは [docs/adoption-guide.md](docs/adoption-guide.md)（英語）を参照してください。
 
+古い Angular（12 以降）にも導入できます。インストーラーは対象の Angular の版と `angular.json` を読み、合うゲートの命令を選びます
+（Karma なら `--watch=false --code-coverage`、lint のターゲットが無ければ lint ゲートを止める）。その Angular が Sandbox の Node.js で
+動かない場合（Angular 12 は Node 12 か 14 が必要）、Sandbox にプロジェクト用の Node.js をもう 1 つ入れ（`PROJECT_NODE_VERSION`）、
+プロジェクト自身の命令はそちらで動かします。ハーネス・Playwright・Copilot CLI は Sandbox の Node のままで、それらの依存は
+`.ai-dlc/package.json` に分けて入れます。`npm run aidlc:env` で対象が必要とするものを確認でき、プロンプトはその版で使える
+Angular の API をエージェントに伝えます。詳しくは [docs/adoption-guide.md](docs/adoption-guide.md#older-angular-versions)（英語）。
+
 ## インプットの考え方（方式 B: バインディング定義）
 
 HTML/CSS は「画面に何があるか」、OpenAPI は「機器が何を受け付けるか」を表します。両者をつなぐ情報、つまり要素・イベント・API・状態・エラー処理の対応を、
@@ -119,6 +126,7 @@ Excel のテストケースも `@ui-id` で要素を指すため、要件から�
 | `npm run aidlc:qcd` | QCD 比較レポート（`--run-id`） |
 | `npm run aidlc:schemas` | `ui-bindings.yaml` の JSON Schema を再生成 |
 | `npm run aidlc:install` | 別の Angular リポジトリへ SDK を導入 |
+| `npm run aidlc:env` | 対象が必要とする Angular / TypeScript / Node.js の版、テストの仕組み、合うゲートの命令、その版で使える Angular の API を表示 |
 | `npm run pr:mode` / `npm run pr:finish -- <pr>` | ホストで動く PR Auto-Pilot: CI を待ち、承認して rebase merge（[docs/pr-auto-merge.md](docs/pr-auto-merge.md)、英語） |
 | `npm run gate` | リポジトリの品質ゲート（sandbox check、format、typecheck、lint、unit、ハーネスのテスト、secret scan、build） |
 

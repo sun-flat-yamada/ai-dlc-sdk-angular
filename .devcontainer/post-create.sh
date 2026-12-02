@@ -21,7 +21,7 @@ git config --global --add safe.directory "$(pwd)"
 # Never use a credential helper injected from the host.
 git config --global credential.helper ''
 
-npm ci --no-audit --no-fund
+bash .devcontainer/install-deps.sh
 npm run aidlc:sandbox-check -- --scope tool || true
 cat <<'MSG'
 

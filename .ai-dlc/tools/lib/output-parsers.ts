@@ -34,7 +34,11 @@ export function parseBuildErrors(output: string): GateFailure[] {
   return failures;
 }
 
-/** ESLint "stylish" output: a file path line followed by `  12:5  error  message  rule`. */
+/**
+ * ESLint "stylish" output: a file path line followed by `  12:5  error  message  rule`. Also the
+ * TSLint output of older Angular projects (`ng lint` with the tslint builder): a `file:line:col`
+ * line followed by `ERROR: 12:5  rule  message` / `WARNING: ...`.
+ */
 export function parseLintErrors(output: string): {
   failures: GateFailure[];
   errors: number;
@@ -59,6 +63,25 @@ export function parseLintErrors(output: string): {
       } else {
         warnings++;
       }
+      continue;
+    }
+    const tslint = /^(ERROR|WARNING):\s+(\d+):(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line.trim());
+    if (tslint) {
+      if (tslint[1] === 'ERROR') {
+        errors++;
+        if (failures.length < MAX_FAILURES)
+          failures.push({
+            where: `${file}:${tslint[2]}:${tslint[3]}`,
+            message: `${tslint[5]} (${tslint[4]})`,
+          });
+      } else {
+        warnings++;
+      }
+      continue;
+    }
+    const tslintFile = /^(\S.*\.(?:ts|html|js)):\d+:\d+$/.exec(line.trim());
+    if (tslintFile && !line.startsWith(' ')) {
+      file = tslintFile[1]!;
       continue;
     }
     if (/^\S.*\.(ts|html|js)$/.test(line.trim()) && !line.startsWith(' ')) {
@@ -114,6 +137,71 @@ export function parseCoverageSummary(json: string): CoverageSummary {
     functions: pct('functions'),
     lines: pct('lines'),
   };
+}
+
+/**
+ * The istanbul text-summary block Karma prints (`Statements   : 85.71% ( 6/7 )`). Undefined when
+ * the output has none. `Unknown%` (nothing to cover) counts as 100.
+ */
+export function parseCoverageTextSummary(output: string): CoverageSummary | undefined {
+  const text = stripAnsi(output);
+  const pct = (label: string) => {
+    const m = new RegExp(`^\\s*${label}\\s*:\\s*(Unknown|[\\d.]+)%`, 'm').exec(text);
+    return m ? (m[1] === 'Unknown' ? 100 : Number(m[1])) : undefined;
+  };
+  const statements = pct('Statements');
+  const branches = pct('Branches');
+  const functions = pct('Functions');
+  const lines = pct('Lines');
+  if (statements === undefined || branches === undefined) return undefined;
+  if (functions === undefined || lines === undefined) return undefined;
+  return { statements, branches, functions, lines };
+}
+
+/**
+ * Totals of an lcov report (`lcov.info`), for Karma setups that write only lcov. lcov has no
+ * statement counts: statements are reported as the line percentage.
+ */
+export function parseLcov(text: string): CoverageSummary {
+  const sum = (key: string) =>
+    [...text.matchAll(new RegExp(`^${key}:(\\d+)`, 'gm'))].reduce((n, m) => n + Number(m[1]), 0);
+  const pct = (hit: number, found: number) =>
+    found === 0 ? 100 : Math.round((hit / found) * 10_000) / 100;
+  const lines = pct(sum('LH'), sum('LF'));
+  return {
+    statements: lines,
+    branches: pct(sum('BRH'), sum('BRF')),
+    functions: pct(sum('FNH'), sum('FNF')),
+    lines,
+  };
+}
+
+/** Karma's final counts (`TOTAL: 1 FAILED, 12 SUCCESS` or `Executed 13 of 13 SUCCESS`). */
+export function parseKarmaTotals(output: string): { passed: number; failed: number } | undefined {
+  const text = stripAnsi(output);
+  const total = [...text.matchAll(/TOTAL:\s*(?:(\d+) FAILED,?\s*)?(\d+) SUCCESS/g)].at(-1);
+  if (total) return { passed: Number(total[2]), failed: Number(total[1] ?? 0) };
+  const executed = [
+    ...text.matchAll(/Executed (\d+) of \d+(?: \((\d+) FAILED\))?.*?(?:SUCCESS|ERROR|FAILED)/g),
+  ].at(-1);
+  if (!executed) return undefined;
+  const failed = Number(executed[2] ?? 0);
+  return { passed: Number(executed[1]) - failed, failed };
+}
+
+/** Karma (Jasmine) failures: `<browser> <suite> <spec> FAILED` and the first message line under it. */
+export function parseKarmaFailures(output: string): GateFailure[] {
+  const lines = stripAnsi(output).split(/\r?\n/);
+  const failures: GateFailure[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < lines.length && failures.length < MAX_FAILURES; i++) {
+    const m = /^(?:.*?\)\s+)?(.+?)\s+FAILED$/.exec(lines[i]!.trim());
+    if (!m || /^Executed\b|^TOTAL:/.test(m[1]!) || seen.has(m[1]!)) continue;
+    seen.add(m[1]!);
+    const message = lines[i + 1]?.trim() || 'test failed';
+    failures.push({ where: m[1]!, message: message.slice(0, 300) });
+  }
+  return failures;
 }
 
 /** Result of one Playwright test, flattened from the JSON reporter. */

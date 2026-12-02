@@ -23,6 +23,15 @@ a conflict between a case and the other inputs as an input defect — record it 
 Read `.ai-dlc/outputs/reports/change-impact-map.md` (skill 01), `.ai-dlc/outputs/reports/binding-matrix.md` and the
 Playwright tests written from the cases (skill 03, `.ai-dlc/outputs/generated-tests/subsystem/`) first.
 
+## Angular version
+
+The steps below use the APIs of the current Angular (signals, `loadComponent`, `inject()`). The prompt's
+**Project toolchain** section names the Angular version of this workspace and the APIs it has. On an older
+Angular (12-16) write the alternative it lists, in the style of the existing code: for example component
+fields or an RxJS `BehaviorSubject` instead of `signal` / `computed`, `*ngIf` / `*ngFor` instead of `@if` /
+`@for`, a route with `component` in the routing module instead of `loadComponent`, and constructor
+injection instead of `inject()`. Never upgrade Angular, TypeScript or Node.js to get a newer API.
+
 ## Implement, per screen in `ui-bindings.yaml`
 
 1. **Types and API service** — `src/app/api/<resource>/<resource>.model.ts` (interfaces from the OpenAPI schemas)
@@ -53,6 +62,9 @@ Playwright tests written from the cases (skill 03, `.ai-dlc/outputs/generated-te
    - Follow `.ai-dlc/references/coding-and-test-conventions.md`.
 
 ## Verify (repeat until green)
+
+Run the commands of the prompt's **Project toolchain** section, exactly as the gates run them. For this
+SDK's sample workspace they are:
 
 ```bash
 npm run build
