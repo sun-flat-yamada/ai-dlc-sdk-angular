@@ -16,6 +16,8 @@
 /node_modules
 # Vitest cache of the harness tests (vitest.config.ts uses .ai-dlc/tools as its root)
 /.ai-dlc/tools/node_modules/
+# Harness dependencies of an older Angular project (aidlc:install); a volume in the sandbox
+/.ai-dlc/node_modules/
 npm-debug.log*
 yarn-error.log
 

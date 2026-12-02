@@ -11,7 +11,10 @@
       // Keep in sync with package-lock.json (checked by the harness tests).
       "PLAYWRIGHT_VERSION": "1.65.1",
       // GitHub Copilot CLI version the harness was verified with.
-      "COPILOT_CLI_VERSION": "1.0.114"
+      "COPILOT_CLI_VERSION": "1.0.114",
+      // Node.js for the project's own commands when its Angular cannot run on the image's Node
+      // (Angular 12: "14"). Empty: one Node for everything. Set by npm run aidlc:install.
+      "PROJECT_NODE_VERSION": ""
     }
   },
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
@@ -44,6 +47,8 @@
   "mounts": [
     // Linux node_modules stay in the container (never on the host file system).
     "source=aidlc-node-modules-${devcontainerId},target=/workspace/node_modules,type=volume",
+    // Harness dependencies installed apart from an older Angular project (.ai-dlc/package.json).
+    "source=aidlc-harness-modules-${devcontainerId},target=/workspace/.ai-dlc/node_modules,type=volume",
     // Copilot CLI login state survives rebuilds without touching the host home directory.
     "source=aidlc-copilot-${devcontainerId},target=/home/node/.copilot,type=volume",
     // .git/ is shared with the host. Hooks and config run there with the maintainer's credentials

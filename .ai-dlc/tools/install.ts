@@ -11,6 +11,13 @@
  *
  * The installer is the only harness command that does not require the sandbox: it executes no
  * project code and is how the sandbox gets into the target repository.
+ *
+ * Older Angular (lib/angular-env.ts): the gate commands follow the test runner and linter that
+ * angular.json wires (Karma: `--watch=false --code-coverage`; no lint target: lint gate off). When
+ * the Angular version cannot run on the sandbox's Node (Angular 12 needs Node 12 / 14), the sandbox
+ * gets a second, project Node (PROJECT_NODE_VERSION) and the harness dependencies go to their own
+ * `.ai-dlc/package.json`, installed with the harness Node, so the project's lockfile and Node stay
+ * as they are.
  */
 import {
   cpSync,
@@ -23,7 +30,9 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { parseDocument } from 'yaml';
 import { findRepoRoot } from './lib/config.js';
+import { AngularEnv, inspectAngular } from './lib/angular-env.js';
 import { isMain, log, runCli } from './lib/cli.js';
 
 export const HARNESS_DEV_DEPENDENCIES = [
@@ -49,13 +58,33 @@ const GITIGNORE_BLOCK = `
 /playwright-report/
 # Vitest cache of the AI-DLC harness tests
 /.ai-dlc/tools/node_modules/
+# AI-DLC harness dependencies installed apart from the project (older Angular)
+/.ai-dlc/node_modules/
 # Extra CA certificates for the AI-DLC sandbox image (local only)
 /.devcontainer/certs/*
 !/.devcontainer/certs/README.md
 `;
 
+/** Runs a harness script on the sandbox's own Node when a project Node is first on PATH. */
+const HARNESS_TSX = 'aidlc-node .ai-dlc/node_modules/tsx/dist/cli.mjs';
+const SUBSYSTEM_CONFIG = '.ai-dlc/tools/playwright.subsystem.config.ts';
+const ISOLATED_SUBSYSTEM_COMMAND = [
+  'node',
+  '.ai-dlc/node_modules/@playwright/test/cli.js',
+  'test',
+  '--config',
+  SUBSYSTEM_CONFIG,
+];
+
 export interface InstallAction {
-  kind: 'copy' | 'skip' | 'package.json' | '.gitignore' | 'config';
+  kind:
+    | 'copy'
+    | 'skip'
+    | 'package.json'
+    | '.gitignore'
+    | 'config'
+    | '.ai-dlc/package.json'
+    | 'devcontainer';
   target: string;
   detail: string;
 }
@@ -74,11 +103,33 @@ function listFiles(
   });
 }
 
+/** The Node.js version of the sandbox image (`ARG NODE_IMAGE=node:24-…`), as `24.99.0`. */
+export function sandboxNodeVersion(sourceRoot: string): string {
+  const file = path.join(sourceRoot, '.devcontainer', 'Dockerfile');
+  const major = existsSync(file)
+    ? /^ARG NODE_IMAGE=node:(\d+)/m.exec(readFileSync(file, 'utf8'))?.[1]
+    : undefined;
+  return `${major ?? process.versions.node.split('.')[0]}.99.0`;
+}
+
+/** The target's Angular toolchain as the sandbox will see it (before the project Node exists). */
+export function inspectTarget(sourceRoot: string, targetRoot: string): AngularEnv {
+  const harnessNode = sandboxNodeVersion(sourceRoot);
+  return inspectAngular(targetRoot, { harnessNode, projectNode: null });
+}
+
+/** True when the target's Angular cannot run on the sandbox's Node: it gets a project Node. */
+export function needsProjectNode(env: AngularEnv): boolean {
+  return env.node.harnessFits === false;
+}
+
 export function planInstall(
   sourceRoot: string,
   targetRoot: string,
   options: { withSample: boolean; force: boolean },
 ): InstallAction[] {
+  const env = inspectTarget(sourceRoot, targetRoot);
+  const projectNode = needsProjectNode(env);
   const actions: InstallAction[] = [];
   const copy = (srcRel: string) => {
     const dst = path.join(targetRoot, srcRel);
@@ -103,20 +154,40 @@ export function planInstall(
   actions.push({
     kind: 'package.json',
     target: 'package.json',
-    detail: 'add aidlc:* scripts and missing harness devDependencies',
+    detail: projectNode
+      ? 'add aidlc:* scripts (run on the sandbox Node); no devDependencies'
+      : 'add aidlc:* scripts and missing harness devDependencies',
   });
+  if (projectNode) {
+    actions.push({
+      kind: '.ai-dlc/package.json',
+      target: '.ai-dlc/package.json',
+      detail: 'harness dependencies, installed apart from the project with the sandbox Node',
+    });
+    actions.push({
+      kind: 'devcontainer',
+      target: '.devcontainer/devcontainer.json',
+      detail: `PROJECT_NODE_VERSION "${env.node.recommended}" (Angular ${env.angular.version} needs Node ${env.node.required})`,
+    });
+  }
   actions.push({ kind: '.gitignore', target: '.gitignore', detail: 'append AI-DLC output rules' });
   actions.push({
     kind: 'config',
     target: '.ai-dlc/config/aidlc.config.yaml',
-    detail: 'set project name from angular.json',
+    detail: `set project name from angular.json; gates for ${env.unitRunner} unit tests${env.lintConfigured ? '' : ', lint off (no lint target)'}`,
   });
   return actions;
 }
 
+/**
+ * Adds the aidlc:* and sandbox scripts and the harness devDependencies. With `projectNode` the
+ * harness dependencies live in .ai-dlc/package.json instead, and the scripts start tsx with the
+ * sandbox's own Node (`aidlc-node`), since `node` on PATH is the project's.
+ */
 export function mergePackageJson(
   target: Record<string, unknown>,
   source: Record<string, unknown>,
+  options: { projectNode?: boolean } = {},
 ): Record<string, unknown> {
   const srcScripts = (source['scripts'] ?? {}) as Record<string, string>;
   const scripts = { ...((target['scripts'] ?? {}) as Record<string, string>) };
@@ -127,7 +198,13 @@ export function mergePackageJson(
       k !== 'aidlc:sample-excel' &&
       !(k in scripts)
     )
-      scripts[k] = v;
+      scripts[k] = options.projectNode ? v.replace(/^tsx /, `${HARNESS_TSX} `) : v;
+  }
+  if (options.projectNode) {
+    if (!('aidlc:subsystem' in scripts))
+      scripts['aidlc:subsystem'] =
+        `aidlc-node .ai-dlc/node_modules/@playwright/test/cli.js test --config ${SUBSYSTEM_CONFIG}`;
+    return { ...target, scripts };
   }
   const devDependencies = { ...((target['devDependencies'] ?? {}) as Record<string, string>) };
   const deps = (target['dependencies'] ?? {}) as Record<string, string>;
@@ -137,6 +214,50 @@ export function mergePackageJson(
       devDependencies[name] = srcDev[name];
   }
   return { ...target, scripts, devDependencies };
+}
+
+/** .ai-dlc/package.json: the harness dependencies (versions of this SDK), ESM like the tools. */
+export function harnessPackageJson(source: Record<string, unknown>): Record<string, unknown> {
+  const srcDev = (source['devDependencies'] ?? {}) as Record<string, string>;
+  const devDependencies: Record<string, string> = {};
+  for (const name of HARNESS_DEV_DEPENDENCIES)
+    if (srcDev[name]) devDependencies[name] = srcDev[name];
+  return {
+    name: 'aidlc-harness',
+    private: true,
+    description:
+      'AI-DLC harness dependencies, installed with the sandbox Node (not the project Node).',
+    type: 'module',
+    devDependencies,
+  };
+}
+
+/**
+ * Gate commands for the target's test runner and linter, and the project-Node settings. Edits the
+ * YAML document in place so that the comments stay.
+ */
+export function configureGates(text: string, env: AngularEnv, projectNode: boolean): string {
+  const doc = parseDocument(text);
+  doc.setIn(['gates', 'unit', 'command'], env.commands.unit);
+  doc.setIn(['gates', 'lint', 'enabled'], env.lintConfigured);
+  if (projectNode) {
+    doc.setIn(['gates', 'subsystem', 'command'], ISOLATED_SUBSYSTEM_COMMAND);
+    doc.setIn(['gates', 'subsystem', 'node'], 'harness');
+    doc.setIn(['loop', 'dependencyGuard', 'paths'], ['node_modules', '.ai-dlc/node_modules']);
+    doc.setIn(
+      ['loop', 'dependencyGuard', 'restoreCommand'],
+      ['bash', '.devcontainer/install-deps.sh'],
+    );
+  }
+  return doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+}
+
+/** Sets the PROJECT_NODE_VERSION build argument of .devcontainer/devcontainer.json (JSONC). */
+export function setProjectNodeVersion(devcontainer: string, version: string): string {
+  const re = /("PROJECT_NODE_VERSION":\s*)"[^"]*"/;
+  if (!re.test(devcontainer))
+    throw new Error('devcontainer.json has no PROJECT_NODE_VERSION build arg');
+  return devcontainer.replace(re, `$1"${version}"`);
 }
 
 export function runInstall(
@@ -149,6 +270,8 @@ export function runInstall(
   }
   const actions = planInstall(sourceRoot, targetRoot, options);
   if (options.dryRun) return actions;
+  const env = inspectTarget(sourceRoot, targetRoot);
+  const projectNode = needsProjectNode(env);
   for (const a of actions) {
     if (a.kind === 'copy') {
       const dst = path.join(targetRoot, a.target);
@@ -168,29 +291,41 @@ export function runInstall(
     mkdirSync(path.join(targetRoot, '.ai-dlc', 'inputs', dir), { recursive: true });
   }
   const pkgFile = path.join(targetRoot, 'package.json');
+  const sourcePkg = JSON.parse(
+    readFileSync(path.join(sourceRoot, 'package.json'), 'utf8'),
+  ) as Record<string, unknown>;
   const merged = mergePackageJson(
     JSON.parse(readFileSync(pkgFile, 'utf8')) as Record<string, unknown>,
-    JSON.parse(readFileSync(path.join(sourceRoot, 'package.json'), 'utf8')) as Record<
-      string,
-      unknown
-    >,
+    sourcePkg,
+    { projectNode },
   );
   writeFileSync(pkgFile, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+  if (projectNode) {
+    writeFileSync(
+      path.join(targetRoot, '.ai-dlc', 'package.json'),
+      `${JSON.stringify(harnessPackageJson(sourcePkg), null, 2)}\n`,
+      'utf8',
+    );
+    const devcontainer = path.join(targetRoot, '.devcontainer', 'devcontainer.json');
+    if (existsSync(devcontainer) && env.node.recommended)
+      writeFileSync(
+        devcontainer,
+        setProjectNodeVersion(readFileSync(devcontainer, 'utf8'), env.node.recommended),
+        'utf8',
+      );
+  }
   const gitignore = path.join(targetRoot, '.gitignore');
   const current = existsSync(gitignore) ? readFileSync(gitignore, 'utf8') : '';
   if (!current.includes('/.ai-dlc/outputs/**'))
     writeFileSync(gitignore, `${current.trimEnd()}\n${GITIGNORE_BLOCK}`, 'utf8');
-  const angular = JSON.parse(readFileSync(path.join(targetRoot, 'angular.json'), 'utf8')) as {
-    projects?: Record<string, unknown>;
-  };
-  const project = Object.keys(angular.projects ?? {})[0];
+  const project = env.project;
   const configFile = path.join(targetRoot, '.ai-dlc', 'config', 'aidlc.config.yaml');
   if (project && existsSync(configFile)) {
     const text = readFileSync(configFile, 'utf8')
       .replace(/^(\s*name:\s*).*$/m, `$1${project}`)
       .replace(/^(\s*angularProject:\s*).*$/m, `$1${project}`)
       .replace(/coverage\/front-panel\//g, `coverage/${project}/`);
-    writeFileSync(configFile, text, 'utf8');
+    writeFileSync(configFile, configureGates(text, env, projectNode), 'utf8');
   }
   return actions;
 }
@@ -214,6 +349,12 @@ async function main(): Promise<number> {
   });
   for (const a of actions)
     log.info(`${a.kind.padEnd(12)} ${a.target}${a.detail ? ` — ${a.detail}` : ''}`);
+  const env = inspectTarget(source, target);
+  for (const w of env.warnings) log.warn(w);
+  if (needsProjectNode(env))
+    log.info(
+      `Angular ${env.angular.version} needs Node ${env.node.required}: the sandbox gets Node ${env.node.recommended} for the project commands (PROJECT_NODE_VERSION), the harness keeps its own (docs/adoption-guide.md).`,
+    );
   log.info(
     values['dry-run'] ? 'Dry-run: nothing written.' : 'Installed. Next steps in the target:',
   );

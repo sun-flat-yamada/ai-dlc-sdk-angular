@@ -98,6 +98,14 @@ The installer copies the harness, skills, input skeleton and the sandbox (`.devc
 Then run `npm run sandbox -- up` in the target. Then adapt `boundary-policy.yaml` and `.ai-dlc/references/` to your code base.
 See [docs/adoption-guide.md](docs/adoption-guide.md).
 
+Older Angular (12 and later) works too. The installer reads the target's Angular version and `angular.json`
+and picks gate commands that fit (Karma `--watch=false --code-coverage`, the lint gate off without a lint
+target). When that Angular cannot run on the sandbox's Node.js (Angular 12 needs Node 12 or 14), the
+sandbox gets a second Node.js for the project's own commands (`PROJECT_NODE_VERSION`), while the harness,
+Playwright and Copilot CLI keep the sandbox's Node and their dependencies move to `.ai-dlc/package.json`.
+`npm run aidlc:env` shows what a workspace needs; the prompts tell the agent which Angular APIs the
+version has. Details: [docs/adoption-guide.md](docs/adoption-guide.md#older-angular-versions).
+
 ## Input design (approach B: binding definitions)
 
 HTML/CSS describes *what is on the screen*, OpenAPI *what the device accepts*. What connects them — which
@@ -122,6 +130,7 @@ mechanically. Details and rationale: [docs/input-format.md](docs/input-format.md
 | `npm run aidlc:qcd` | QCD comparison report (`--run-id`) |
 | `npm run aidlc:schemas` | Regenerate the JSON Schema of `ui-bindings.yaml` |
 | `npm run aidlc:install` | Install the SDK into another Angular repository |
+| `npm run aidlc:env` | Angular / TypeScript / Node.js versions the workspace needs, its test runner, the gate commands that fit and the Angular APIs it has |
 | `npm run pr:mode` / `npm run pr:finish -- <pr>` | PR Auto-Pilot on the host: wait for CI, approve and rebase-merge a pull request ([docs/pr-auto-merge.md](docs/pr-auto-merge.md)) |
 | `npm run gate` | Repository quality gate (sandbox check, format, typecheck, lint, unit, harness tests, secret scan, build) |
 

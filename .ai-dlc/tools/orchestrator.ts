@@ -14,7 +14,7 @@
  *   --no-revert            report boundary violations without reverting them
  *   --simulate-pass-at <k> (dry-run only) treat iteration k as passing, to exercise early exit
  */
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { recordBaseline } from './boundary-guard.js';
@@ -26,6 +26,7 @@ import { writeQcdReport } from './qcd-calculator.js';
 import { BoundaryClassifier, evaluateChanges, loadBoundaryPolicy } from './lib/boundary.js';
 import { AidlcConfig, AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
 import { exec } from './lib/exec.js';
+import { inspectAngular } from './lib/angular-env.js';
 import {
   SandboxProbe,
   detectSandbox,
@@ -136,6 +137,29 @@ export async function validateEnvironment(
     major >= 26 || (major === 24 && minor >= 15) || (major === 22 && minor >= 22),
     process.versions.node,
   );
+  // An old Angular needs an older Node than the harness: the project commands use the Node first on
+  // PATH, which PROJECT_NODE_VERSION puts there (lib/angular-env.ts, docs/adoption-guide.md).
+  const env = inspectAngular(paths.root, { angularProject: config.project.angularProject });
+  add(
+    'Node.js for the project commands',
+    env.node.projectFits !== false,
+    `${env.node.project ?? 'node not found on PATH'} — Angular ${env.angular.version ?? 'unknown'} needs ${env.node.required ?? 'an unknown range'}${env.node.projectFits === false ? `; set PROJECT_NODE_VERSION "${env.node.recommended ?? env.node.required}" in .devcontainer/devcontainer.json and rebuild the sandbox` : ''}`,
+  );
+  const unitCmd = config.gates.unit.command.join(' ');
+  const unitFlagsFit =
+    env.unitRunner === 'karma'
+      ? unitCmd.includes('--code-coverage')
+      : env.unitRunner === 'unit-test'
+        ? unitCmd.includes('--coverage')
+        : true;
+  add(
+    'Unit gate fits the test runner',
+    unitFlagsFit,
+    unitFlagsFit
+      ? `${env.unitRunner}: ${unitCmd}`
+      : `angular.json runs ${env.unitBuilder}; use: ${env.commands.unit.join(' ')}`,
+    false,
+  );
   const git = new Git(paths.root);
   const isRepo = await git.isRepository();
   add('Git repository', isRepo, paths.root);
@@ -201,11 +225,20 @@ export async function validateEnvironment(
       : 'run npm install',
     !dryRun,
   );
-  const pw = await exec(['npx', '--no-install', 'playwright', '--version'], {
-    cwd: paths.root,
-    timeoutMs: 120_000,
-  });
-  add('Playwright', pw.exitCode === 0, pw.output.trim().split(/\r?\n/)[0] ?? '', !dryRun);
+  // Read, not run: under a project Node `npx playwright` would start Playwright on the wrong Node.
+  // The harness dependencies are in .ai-dlc/node_modules when installed apart from the project.
+  const pwFile = [paths.aidlc, paths.root]
+    .map((d) => path.join(d, 'node_modules', '@playwright', 'test', 'package.json'))
+    .find((f) => existsSync(f));
+  const pwVersion = pwFile
+    ? String((JSON.parse(readFileSync(pwFile, 'utf8')) as { version?: unknown }).version ?? '')
+    : '';
+  add(
+    'Playwright',
+    pwFile !== undefined,
+    pwFile ? `Version ${pwVersion}` : 'not installed — rebuild the sandbox (post-create)',
+    !dryRun,
+  );
   return checks;
 }
 

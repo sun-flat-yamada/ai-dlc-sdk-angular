@@ -37,6 +37,9 @@ zones:
       - .ai-dlc/inputs/**
       - .ai-dlc/tools/**
       - .ai-dlc/references/**
+      # Harness dependencies installed apart from an older Angular project (aidlc:install)
+      - .ai-dlc/package.json
+      - .ai-dlc/package-lock.json
       - .github/**
       # The sandbox the agent runs in (container definition, egress firewall, launcher)
       - .devcontainer/**

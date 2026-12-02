@@ -70,6 +70,9 @@ Rules:
 npx playwright test --config .ai-dlc/tools/playwright.subsystem.config.ts
 ```
 
+When the prompt's **Project toolchain** section names another subsystem command (an older Angular on its
+own Node.js: `npm run aidlc:subsystem`), use that one.
+
 Before the implementation exists, only check that every case is collected (add `--list`); run them for
 real at the end of skill 02.
 

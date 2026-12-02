@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { AidlcConfig, AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
+import { harnessCommand } from './lib/toolchain.js';
 import { exec } from './lib/exec.js';
 import { Git } from './lib/git.js';
 import { killOrphansSince, snapshotPids } from './lib/processes.js';
@@ -77,7 +78,9 @@ export async function callCopilot(
     model: config.copilot.model,
   };
   const prompt = renderArgs([config.copilot.promptTemplate], values)[0]!;
-  const command = buildCommand(config, { ...values, prompt });
+  // The CLI runs on the harness Node even when a project Node (old Angular) is first on PATH; the
+  // commands the agent runs (npm, ng) still get the project Node from PATH.
+  const command = harnessCommand(buildCommand(config, { ...values, prompt }));
   const git = new Git(paths.root);
   const before = await dirtyFingerprint(git, paths.root);
   const startedAt = new Date();
@@ -142,7 +145,7 @@ export async function probeCopilot(
   paths: AidlcPaths,
   config: AidlcConfig,
 ): Promise<{ ok: boolean; version: string }> {
-  const r = await exec([config.copilot.command, '--version'], {
+  const r = await exec(harnessCommand([config.copilot.command, '--version']), {
     cwd: paths.root,
     timeoutMs: 60_000,
   });

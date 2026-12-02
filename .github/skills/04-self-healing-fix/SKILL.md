@@ -27,7 +27,8 @@ only references to `deletable` files deleted in the same change may go (skill 01
 
 1. Read every failure in the prompt; group by class and by file.
 2. Reproduce locally with the narrowest command (`npm run build`, `npm run lint`,
-   `npm run test:coverage`, `npx playwright test --config .ai-dlc/tools/playwright.subsystem.config.ts -g "ST-NET-003"`).
+   `npm run test:coverage`, `npx playwright test --config .ai-dlc/tools/playwright.subsystem.config.ts -g "ST-NET-003"`;
+   on an older Angular, the commands of the prompt's **Project toolchain** section).
 3. Fix the root cause. Prefer changing one place over adding special cases.
 4. Re-run the narrow command, then the full chain: build → lint → unit → subsystem.
 5. Append to `.ai-dlc/outputs/reports/fix-notes.md`: iteration, failure, class, cause, fix.
