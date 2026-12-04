@@ -446,13 +446,18 @@ export class DeviceDashboardPageComponent implements OnInit, OnDestroy {
 }
 ```
 
-### 上記実装パターンが防ぐ 5 つの重大バグ
+### 装置制御 GUI で厳守すべき 10 の実装鉄則（`DP-01` 〜 `DP-10`）
 
-1. **`exhaustMap` による物理コマンド二重送信の完全抑止**: ボタン無効化の DOM 反映より先に高速連打されても、進行中の HTTP リクエストが完了するまで後続トリガーは無視される。
-2. **`finalize(() => this.state$.next('idle'))` による永久ロック防止**: 成功・400・409/503・ネットワーク切断のいずれで終わっても必ず `idle` に復帰し、画面が固まらない。
-3. **`!this.setpointForm.dirty` ガードによる入力値保護**: オペレーターが目標温度を `80` → `12` までタイプしている最中に 2 秒周期ポーリングが返ってきても、入力欄が `80` に巻き戻されない。
-4. **`this.setpointForm.getRawValue()` の使用**: 条件付きで一部フィールドを `control.disable()` する画面（DHCP 有効時の IP 欄無効化など）では、`this.form.value` から無効化フィールドが欠落して OpenAPI の `required` 違反を起こす（Issue #42 の教訓）。常に `getRawValue()` を使う。
-5. **Reactive Forms の `[disabled]` テンプレートバインド禁止警告への対応**: Angular 12 では `formControlName` が付いた `<input>` にテンプレート側で `[disabled]="!vm.canEditSetpoint"` を書くとコンソール警告が出る。無効化制御は TS 側で `control.disable({ emitEvent: false })` / `enable({ emitEvent: false })` するか、`fieldset [disabled]="!vm.canEditSetpoint"` を用いる。
+1. **`DP-01`（通常コマンドの `exhaustMap` 二重送信抑止）**: ボタン無効化の DOM 反映より先に高速連打されても、進行中の HTTP リクエストが完了するまで後続トリガーは無視される。
+2. **`DP-02`（非常停止 `emergencyStop` の完全独立即時経路）**: 非常停止（`priority: emergency`）だけは **通常コマンドの `exhaustMap` キューに絶対に入れてはならない**。別コマンドの応答タイムアウト待ち中でも 1 タップで即発火するよう、独立した `emergencyStopTrigger$`（または直接呼び出し）とし、`[disabled]`・`*ngIf`・確認ダイアログを一切付けない。
+3. **`DP-03`（`202 Accepted` と状態遷移完了の分離）**: 非同期コマンド（`startRun`, `stopRun` 等）の `202` 応答は「コントローラが要求を受け付けた」ことしか意味しない。ローカルで勝手に「完了」と決め打ちせず、成功直後に `refreshTrigger$.next()` で `getDashboardSummary()` を即時再取得し、実機の `preparing` → `running` 遷移を追跡する。
+4. **`DP-04`（コマンド通信の自動リトライ厳禁）**: 装置を動かす `POST` / `PUT` / `PATCH` / `DELETE` に RxJS の `retry()` や `retryWhen()` を絶対に付けない（通信瞬断回復後に意図せぬタイミングで装置が動き出す重大事故を防ぐ）。
+5. **`DP-05`（通信鮮度 `device.stale` の時刻差判定）**: 最終成功時刻 `lastOkAt` を保持し、`timer(0, 1000)` で `Date.now() - lastOkAt > STALE_AFTER_MS`（例: 5000ms）を判定する。`stale` 中は `@stale-banner` を表示し、非常停止以外の全操作を無効化する（Playwright テストでは `page.clock.fastForward(6000)` で決定論的に検証する）。
+6. **`DP-06`（`finalize` による画面デッドロック防止）**: 成功・HTTP 400・409・503・通信切断のいずれで終わっても `finalize(() => this.state$.next('ready'))` で待機状態へ復帰させ、画面が永久ロックしないようにする。
+7. **`DP-07`（HTTP `409` エラー `code` の厳密判別）**: 同じ HTTP `409` でもレスポンス本文の `err.code`（`INTERLOCK_LOCKED` vs `STATE_CONFLICT`）で `device-model.yaml` のエラー表通りの文言を一字一句違えず出し分ける。
+8. **`DP-08`（`!setpointForm.dirty` ガードによる編集中フィールド保護）**: オペレーターがタッチパネルのテンキーで目標温度を入力している最中に周期ポーリングが返ってきても、編集中の値が巻き戻らないようにする。
+9. **`DP-09`（`getRawValue()` による無効化フィールド欠落防止）**: 条件付きで一部コントロールを `disable()` する画面では `form.value` から当該キーが消えて OpenAPI `required` 違反を起こすため、常に `form.getRawValue()` を使用する。
+10. **`DP-10`（Reactive Forms の `[disabled]` 警告回避と `takeUntil` 破棄）**: `formControlName` 要素の有効/無効は TS 側 `enable/disable({ emitEvent: false })` または `<fieldset [disabled]>` で制御し、`ngOnDestroy` で全タイマー・購読を確実に停止する。
 
 ---
 

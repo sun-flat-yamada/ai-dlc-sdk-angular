@@ -12,12 +12,13 @@ description: "Implement Angular 12 (NgModule, OnPush, RxJS BehaviorSubject/exhau
 ## Read
 
 1. `AGENTS.md` および `.ai-dlc/references/*.md`（特に `coding-and-test-conventions.md` と `reusable-catalog.md`）。
-2. `.ai-dlc/outputs/reports/change-impact-map.md`（Skill `ng12-01` 成果物）および `.ai-dlc/outputs/reports/binding-matrix.md`。
+2. `.ai-dlc/outputs/reports/change-impact-map.md`（Skill `ng12-01` 成果物）、`.ai-dlc/outputs/reports/binding-matrix.md`、および `.ai-dlc/outputs/reports/safety-matrix.md`（存在する場合）。
 3. `.ai-dlc/outputs/generated-tests/subsystem/*.spec.ts`（Skill `ng12-03` で先行生成された受入テスト）。
 4. 単一正本インプット群:
    - `.ai-dlc/inputs/ui-design/*.html`, `*.css` → **DOM 構造・クラス名・固定ラベル文言・`data-ui-id` の正本**
-   - `.ai-dlc/inputs/api-specs/*.openapi.yaml` → **URL パス・HTTP メソッド・リクエスト／レスポンス型・エラーコードの正本**
-   - `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml` → **要素イベント・API 呼び出し・状態遷移・インターロック条件・エラー表示・フィードバック音の正本**
+   - `.ai-dlc/inputs/api-specs/*.openapi.yaml` → **URL パス・HTTP メソッド・リクエスト／レスポンス型・エラー `code` の正本**
+   - `.ai-dlc/inputs/device-model/device-model.yaml`（存在する場合） → **装置の状態一覧・コマンド許容状態 `allowedIn`・`priority: emergency`・`staleAfter`・`SAF-*` 安全制約・エラー表の正本**
+   - `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml` → **要素イベント・API 呼び出し・画面状態遷移・確認モーダル（`confirm`/`confirms`/`cancels`）・エラー表示・フィードバック音の正本**
    - `.ai-dlc/outputs/generated-tests/subsystem-cases.md` → **最終受入期待値の正本**
 
 ## Implement
@@ -29,6 +30,7 @@ description: "Implement Angular 12 (NgModule, OnPush, RxJS BehaviorSubject/exhau
 - `<resource>-api.service.ts`:
   - `@Injectable({ providedIn: 'root' })` とし、**コンストラクタ DI** で `reusable-catalog.md` 指定の共通 HTTP ラッパー（例: `ApiClientService`、無ければ `HttpClient`）を注入する。
   - OpenAPI の各 `operationId` と同名のメソッドを作成し、`Observable<T>` を返す。Base URL（例: `/api/v1`）が Interceptor や共通ラッパーで自動付与される場合は二重付与しないこと。
+  - **重要（自動リトライ厳禁）**: 装置を動かすコマンド（`POST`/`PUT`/`PATCH`/`DELETE`）に RxJS の `retry()` や `retryWhen()` を絶対に付けてはならない。
 
 ### 2. Feature NgModule と RoutingModule（`src/app/features/<feature>/`）
 - `<feature>-routing.module.ts`: `RouterModule.forChild([{ path: '', component: <Feature>PageComponent }])`。
@@ -43,12 +45,13 @@ description: "Implement Angular 12 (NgModule, OnPush, RxJS BehaviorSubject/exhau
   - 見出し・ボタンラベル・単位・エラー／完了メッセージ文言はインプットと一字一句一致させる。`<button>` には `type="button"` を明記する。
   - デザイン CSS をコンポーネントスタイルへ統合し、デザイントークン（`var(--...)`）とテスト対象スタイルを維持する。
 - **装置制御用の安全な RxJS 状態機械**:
-  - `state$ = new BehaviorSubject<ScreenState>(initial)` で `ui-bindings.yaml` の `states` を管理し、`combineLatest` で単一の `vm$`（ViewModel Observable）を合成してテンプレート最上位の `*ngIf="vm$ | async as vm"` で購読する。
-  - **二重送信防止**: `on.press` 等の REST アクション（開始・停止・一時停止・アラームリセット・設定保存）は `Subject` + `exhaustMap` で受け、実行中（`executing` / `saving-*`）の連打を完全に遮断する。
-  - **デッドロック防止**: `finalize(() => this.state$.next('idle'))` により、成功時・エラー時ともに確実に待機状態へ戻す（確認モーダル経路がある場合もキャンセル／実行後に確実に閉じる）。
-  - **ポーリングと編集保護**: `source.poll` は `timer(0, intervalMs)` + `filter`（アクション実行中はスキップ）+ `switchMap` + `takeUntil(this.destroy$)` で実装し、**ユーザーが入力変更中（`form.dirty === true`）のコントロール値はポーリング応答で上書きしない**。
+  - `state$ = new BehaviorSubject<ScreenState>(initial)` で `ui-bindings.yaml` の画面状態（`loading`, `ready`, `sending`, `error` 等）を管理し、装置状態（`device.state`）や鮮度（`device.stale`: `Date.now() - lastOkAt > staleAfterMs`）と `combineLatest` で単一の `vm$`（ViewModel Observable）を合成してテンプレート最上位の `*ngIf="vm$ | async as vm"` で購読する。
+  - **通常コマンドの二重送信防止と `202 Accepted` 再読込**: 通常コマンド（開始・一時停止・停止・リセット・設定適用）は `Subject` + `exhaustMap` で受け、実行中（`sending`）の連打を遮断する。`202 Accepted` 応答は「コマンド受付」であり完了ではないため、成功直後に状態ポーリングの即時再読込（`refreshTrigger$.next()`）を発火させ、勝手な装置状態の決め打ちをしない。
+  - **非常停止（`priority: emergency`）の独立即時経路（最重要）**: 非常停止はテンプレート上で `[disabled]`・`*ngIf`・確認モーダルを一切通さず、TS 側でも通常コマンドの `exhaustMap` キューを通さずに独立経路で即座に送信する（他コマンドの応答待ち中でも即発火させる）。
+  - **デッドロック防止**: `finalize(() => this.state$.next('ready'))` により、成功時・エラー時ともに確実に待機状態へ戻す（確認モーダル経路がある場合もキャンセル／実行後に `confirming` を確実にクリアする）。
+  - **ポーリングと編集保護**: `source.poll` は `timer(0, intervalMs)` + `filter`（通常コマンド送信中はスキップ）+ `switchMap` + `takeUntil(this.destroy$)` で実装し、**ユーザーが入力変更中（`form.dirty === true`）のコントロール値はポーリング応答で上書きしない**。
   - **Reactive Forms 注意点**: Untyped `FormBuilder` を使用し、送信ペイロード作成時は無効化フィールド欠落を防ぐため **`this.form.getRawValue()`** を使う。`formControlName` 付き要素の有効／無効切替はテンプレート `[disabled]` ではなく TS 側の `control.enable({ emitEvent: false })` / `control.disable({ emitEvent: false })`（または親 `<fieldset [disabled]="...">`）で行う。
-  - **エラー分岐とフィードバック**: `ApiError.kind`（`validation` → `fieldErrors` 表示、`busy` → ビジー警告メッセージ、`default` → 通信エラーメッセージ）とブザー／通知フィードバックを `ui-bindings.yaml` 通りに実装する。
+  - **エラー `code` 分岐とフィードバック**: HTTP `400`（`fieldErrors`）、HTTP `409`（レスポンスの `code` により `INTERLOCK_LOCKED` と `STATE_CONFLICT` 等を判別）、HTTP `503`（`DEVICE_BUSY`）を `device-model.yaml` と `ui-bindings.yaml` 通りに文言出し分けし、ブザー／通知フィードバックを鳴らす。
   - **確実な破棄**: `ngOnDestroy()` で `this.destroy$.next(); this.destroy$.complete();` を実行する。
 
 ### 4. ルーティング・メニューの追記（`extensible` ゾーン）

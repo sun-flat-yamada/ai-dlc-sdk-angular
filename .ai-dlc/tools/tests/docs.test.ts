@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -6,6 +7,8 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,7 +18,8 @@ import { parse } from 'yaml';
 import { convertWorkbooks } from '../excel-to-test-ast.js';
 import { parseBoundaryPolicy } from '../lib/boundary.js';
 import { parseConfig, resolvePaths } from '../lib/config.js';
-import { validateInputs } from '../validate-inputs.js';
+import { checkOpenApiDraft, renderOpenApiReviewMarkdown } from '../lib/openapi-draft.js';
+import { inputsGate, validateInputs } from '../validate-inputs.js';
 import { REPO_ROOT } from './helpers.js';
 
 const read = (file: string) => readFileSync(path.join(REPO_ROOT, file), 'utf8');
@@ -46,7 +50,7 @@ describe('README.md and README.ja.md (issue #24)', () => {
 describe('Angular 12 device-control GUI guide & kit', () => {
   const kitRoot = path.join(REPO_ROOT, 'docs/angular12-device-gui/kit');
 
-  it('ships valid Angular 12 config templates and skill frontmatters', () => {
+  it('ships valid Angular 12 config templates, bridge MCP configs, and skill frontmatters', () => {
     const cfg = parseConfig(read('docs/angular12-device-gui/kit/configs/aidlc.config.ng12.yaml'));
     expect(cfg.gates.unit.command).toContain('--code-coverage');
     const pol = parseBoundaryPolicy(
@@ -54,9 +58,15 @@ describe('Angular 12 device-control GUI guide & kit', () => {
     );
     expect(pol.zones.extensible.paths).toContain('src/app/app-routing.module.ts');
 
+    for (const mcpFile of ['vscode-mcp.json', 'claude-mcp.json', 'kiro-mcp.json']) {
+      const mcpText = read(`docs/angular12-device-gui/kit/configs/mcp/${mcpFile}`);
+      expect(mcpText).toContain('--local-only');
+      expect(mcpText).toContain('NG_DISABLE_VERSION_CHECK');
+    }
+
     const skillsDir = path.join(kitRoot, 'skills');
     const skillDirs = readdirSync(skillsDir).sort();
-    expect(skillDirs).toHaveLength(6);
+    expect(skillDirs).toHaveLength(8);
     for (const dir of skillDirs) {
       const md = readFileSync(path.join(skillsDir, dir, 'SKILL.md'), 'utf8');
       const m = /^---\n([\s\S]*?)\n---\n/.exec(md);
@@ -67,7 +77,7 @@ describe('Angular 12 device-control GUI guide & kit', () => {
     }
   });
 
-  it('passes Gate 0 with zero findings on the device-dashboard example inputs', async () => {
+  it('passes Gate 0 and 4-level device-model checks with zero findings on the device-dashboard example inputs', async () => {
     const cfg = parseConfig(read('docs/angular12-device-gui/kit/configs/aidlc.config.ng12.yaml'));
     const tmp = mkdtempSync(path.join(os.tmpdir(), 'aidlc-ng12-kit-'));
     try {
@@ -81,6 +91,7 @@ describe('Angular 12 device-control GUI guide & kit', () => {
       cpSync(path.join(ex, 'ui-design'), paths.inputs.uiDesign, { recursive: true });
       cpSync(path.join(ex, 'api-specs'), paths.inputs.apiSpecs, { recursive: true });
       cpSync(path.join(ex, 'ui-bindings'), paths.inputs.uiBindings, { recursive: true });
+      cpSync(path.join(ex, 'device-model'), paths.inputs.deviceModel, { recursive: true });
 
       const specMd = readFileSync(
         path.join(ex, 'subsystem-tests/ST-DASH-cases-specification.md'),
@@ -106,10 +117,65 @@ describe('Angular 12 device-control GUI guide & kit', () => {
       );
 
       const parsedExcel = await convertWorkbooks(paths, cfg);
-      expect(parsedExcel.cases).toHaveLength(9);
-      expect(validateInputs(paths).findings).toEqual([]);
+      expect(parsedExcel.cases).toHaveLength(11);
+      const validation = validateInputs(paths);
+      expect(validation.findings).toEqual([]);
+      const gate = inputsGate(paths);
+      expect(gate.status).toBe('pass');
+      const safetyMatrix = readFileSync(
+        path.join(paths.outputs.reports, 'safety-matrix.md'),
+        'utf8',
+      );
+      expect(safetyMatrix).toContain('SAF-003');
+      expect(safetyMatrix).toContain('`emergencyStop`');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('flags open x-review marks in the OpenAPI draft example and installs skills safely via install.sh', () => {
+    const draftPath = path.join(
+      kitRoot,
+      'inputs-example/api-draft-example/openapi-draft-sample.yaml',
+    );
+    const draftDoc = parse(readFileSync(draftPath, 'utf8'));
+    const out = checkOpenApiDraft([{ file: 'openapi-draft-sample.yaml', doc: draftDoc }]);
+    expect(out.marks).toHaveLength(3);
+    expect(out.findings.some((f) => f.level === 'error' && f.message.includes('x-review'))).toBe(
+      true,
+    );
+    expect(renderOpenApiReviewMarkdown(out.marks)).toContain('| 1 | yes |');
+
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'aidlc-ng12-install-'));
+    const outside = mkdtempSync(path.join(os.tmpdir(), 'aidlc-ng12-outside-'));
+    try {
+      writeFileSync(path.join(tmp, 'angular.json'), '{"projects":{"app":{}}}', 'utf8');
+      const ok = spawnSync(
+        'bash',
+        [path.join(kitRoot, 'install.sh'), tmp, '--host', 'claude,copilot,kiro'],
+        { encoding: 'utf8' },
+      );
+      expect(ok.status).toBe(0);
+      expect(existsSync(path.join(tmp, '.claude/skills/ng12-06-openapi-draft/SKILL.md'))).toBe(
+        true,
+      );
+      expect(
+        existsSync(path.join(tmp, '.kiro/skills/ng12-07-device-model-and-simulator/SKILL.md')),
+      ).toBe(true);
+      expect(existsSync(path.join(tmp, 'scripts/dual-node-ng.sh'))).toBe(true);
+
+      // Symlink escape refusal check
+      symlinkSync(outside, path.join(tmp, '.cursor'));
+      const escaped = spawnSync(
+        'bash',
+        [path.join(kitRoot, 'install.sh'), tmp, '--host', 'cursor', '--force'],
+        { encoding: 'utf8' },
+      );
+      expect(escaped.status).toBe(1);
+      expect(escaped.stderr).toContain('refuse');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
     }
   });
 });

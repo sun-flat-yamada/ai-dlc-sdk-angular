@@ -1,6 +1,6 @@
 <!--
   Canonical design HTML with stable data-ui-id attributes on every bound and static landmark element.
-  Checked mechanically against ui-bindings.yaml and Excel (@ui-id) by Gate 0 (validate-inputs.ts).
+  Checked mechanically against ui-bindings.yaml, device-model.yaml, and Excel (@ui-id) by Gate 0 (validate-inputs.ts).
 -->
 <link rel="stylesheet" href="device-dashboard.css" />
 <section class="dash" data-ui-id="dashboard-page">
@@ -10,8 +10,15 @@
       <span class="led led--running" data-ui-id="run-state-led" aria-hidden="true"></span>
       <span class="badge badge--running" data-ui-id="run-state-badge">運転中</span>
       <span class="interlock interlock--ok" data-ui-id="interlock-label">インターロック: 正常</span>
+      <button type="button" class="btn btn--estop" data-ui-id="emergency-stop-button">
+        非常停止
+      </button>
     </div>
   </header>
+
+  <div class="dash__stale-banner" data-ui-id="stale-banner" role="alert">
+    通信が途絶えています（最終取得から 5 秒超過）。非常停止以外の操作をロックしました。
+  </div>
 
   <div class="dash__loading" data-ui-id="loading-indicator">読込中…</div>
 
@@ -86,6 +93,6 @@
   </div>
 
   <p class="message message--success" data-ui-id="status-message" role="status">
-    運転を開始しました
+    運転開始を受け付けました
   </p>
 </section>

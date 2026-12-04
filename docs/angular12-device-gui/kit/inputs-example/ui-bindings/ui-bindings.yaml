@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=../../../../../.ai-dlc/config/schemas/ui-bindings.schema.json
 #
-# Complete UI <-> REST API <-> Screen State contract for the Device Control Dashboard.
+# Complete UI <-> REST API <-> Screen State <-> Device Model contract for the Device Control Dashboard.
 # Note: When copied into `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml`, change `$schema` path to:
 #   ../../config/schemas/ui-bindings.schema.json
 version: 1
@@ -21,18 +21,17 @@ screens:
       - REQ-DASH-007
       - REQ-DASH-008
       - REQ-DASH-009
+      - REQ-DASH-010
     design: device-dashboard.html
     states:
       - loading
-      - idle
-      - confirming-stop
-      - executing
-      - saving-setpoint
+      - ready
+      - sending
       - error
     initial: loading
     onEnter:
       call: getDashboardSummary
-      success: { transition: idle }
+      success: { transition: ready }
       errors:
         busy: { transition: error, show: message.loadFailed }
         default: { transition: error, show: message.loadFailed }
@@ -58,18 +57,24 @@ screens:
           press:
             call: getDashboardSummary
             transition: loading
-            success: { transition: idle }
+            success: { transition: ready }
             errors:
               busy: { transition: error, show: message.loadFailed }
               default: { transition: error, show: message.loadFailed }
+
+      stale-banner:
+        kind: text
+        visibleWhen: 'device.stale'
 
       run-state-led:
         kind: indicator
         source: { call: getDashboardSummary, poll: 2s, path: $.runState }
         map:
           stopped: led--stopped
+          preparing: led--paused
           running: led--running
           paused: led--paused
+          stopping: led--paused
           fault: led--fault
 
       run-state-badge:
@@ -77,8 +82,10 @@ screens:
         source: { call: getDashboardSummary, poll: 2s, path: $.runState }
         map:
           stopped: 停止中
+          preparing: 起動準備中
           running: 運転中
           paused: 一時停止中
+          stopping: 停止処理中
           fault: 異常停止
 
       interlock-label:
@@ -105,77 +112,87 @@ screens:
 
       start-button:
         kind: button
-        enabledWhen: "state == 'idle' && device.isOperable && !response.interlockLocked && (response.runState == 'stopped' || response.runState == 'paused')"
+        enabledWhen: "!device.stale && (device.state == 'stopped' || device.state == 'paused') && !response.interlockLocked && device.isOperable && state == 'ready'"
         on:
           press:
-            call: executeDeviceAction
-            request:
-              action: "'start'"
-            transition: executing
-            success: { transition: idle, show: message.started, feedback: accept }
+            call: startRun
+            transition: sending
+            success: { transition: ready, show: message.started, feedback: accept }
             errors:
-              busy: { transition: idle, show: message.deviceBusy, feedback: error }
-              default: { transition: idle, show: message.actionFailed, feedback: error }
+              interlock: { transition: ready, show: message.interlock, feedback: error }
+              state-conflict: { transition: ready, show: message.stateConflict, feedback: error }
+              busy: { transition: ready, show: message.deviceBusy, feedback: error }
+              default: { transition: ready, show: message.actionFailed, feedback: error }
 
       pause-button:
         kind: button
-        enabledWhen: "state == 'idle' && device.isOperable && !response.interlockLocked && response.runState == 'running'"
+        enabledWhen: "!device.stale && device.state == 'running' && !response.interlockLocked && device.isOperable && state == 'ready'"
         on:
           press:
-            call: executeDeviceAction
-            request:
-              action: "'pause'"
-            transition: executing
-            success: { transition: idle, show: message.paused, feedback: accept }
+            call: pauseRun
+            transition: sending
+            success: { transition: ready, show: message.paused, feedback: accept }
             errors:
-              busy: { transition: idle, show: message.deviceBusy, feedback: error }
-              default: { transition: idle, show: message.actionFailed, feedback: error }
+              interlock: { transition: ready, show: message.interlock, feedback: error }
+              state-conflict: { transition: ready, show: message.stateConflict, feedback: error }
+              busy: { transition: ready, show: message.deviceBusy, feedback: error }
+              default: { transition: ready, show: message.actionFailed, feedback: error }
 
       stop-button:
         kind: button
-        enabledWhen: "state == 'idle' && device.isOperable && (response.runState == 'running' || response.runState == 'paused')"
+        enabledWhen: "!device.stale && ['running','paused'].includes(device.state) && device.isOperable && state == 'ready'"
         on:
           press:
-            transition: confirming-stop
+            confirm:
+              dialog: stop-confirm-dialog
+              message: 装置の運転を停止しますか？
+            call: stopRun
+            transition: sending
+            success: { transition: ready, show: message.stopped, feedback: accept }
+            errors:
+              state-conflict: { transition: ready, show: message.stateConflict, feedback: error }
+              busy: { transition: ready, show: message.deviceBusy, feedback: error }
+              default: { transition: ready, show: message.actionFailed, feedback: error }
 
       stop-confirm-dialog:
         kind: container
-        visibleWhen: "state == 'confirming-stop'"
+        visibleWhen: "confirming == 'stop-button'"
 
       cancel-stop-button:
         kind: button
-        enabledWhen: "state == 'confirming-stop'"
         on:
           press:
-            transition: idle
+            cancels: stop-button
 
       confirm-stop-button:
         kind: button
-        enabledWhen: "state == 'confirming-stop'"
         on:
           press:
-            call: executeDeviceAction
-            request:
-              action: "'stop'"
-            transition: executing
-            success: { transition: idle, show: message.stopped, feedback: accept }
+            confirms: stop-button
+
+      emergency-stop-button:
+        kind: button
+        # SAF-003: Emergency stop is NEVER disabled, hidden, gated by confirmation, or blocked by sending state.
+        on:
+          press:
+            call: emergencyStop
+            success: { show: message.emergencyStopped, feedback: accept }
             errors:
-              busy: { transition: idle, show: message.deviceBusy, feedback: error }
-              default: { transition: idle, show: message.actionFailed, feedback: error }
+              default: { show: message.emergencyStopFailed, feedback: error }
 
       reset-alarm-button:
         kind: button
-        enabledWhen: "state == 'idle' && device.isOperable && !response.interlockLocked && response.runState == 'fault'"
+        enabledWhen: "!device.stale && device.state == 'fault' && !response.interlockLocked && device.isOperable && state == 'ready'"
         on:
           press:
-            call: executeDeviceAction
-            request:
-              action: "'resetAlarm'"
-            transition: executing
-            success: { transition: idle, show: message.alarmReset, feedback: accept }
+            call: resetAlarm
+            transition: sending
+            success: { transition: ready, show: message.alarmReset, feedback: accept }
             errors:
-              busy: { transition: idle, show: message.deviceBusy, feedback: error }
-              default: { transition: idle, show: message.actionFailed, feedback: error }
+              interlock: { transition: ready, show: message.interlock, feedback: error }
+              state-conflict: { transition: ready, show: message.stateConflict, feedback: error }
+              busy: { transition: ready, show: message.deviceBusy, feedback: error }
+              default: { transition: ready, show: message.actionFailed, feedback: error }
 
       target-temp-input:
         kind: input
@@ -183,7 +200,7 @@ screens:
         validate:
           - required
           - range:20-200
-        enabledWhen: "state == 'idle' && device.isOperable && !response.interlockLocked"
+        enabledWhen: "!device.stale && ['stopped','running','paused'].includes(device.state) && !response.interlockLocked && device.isOperable && state == 'ready'"
 
       target-temp-error:
         kind: text
@@ -192,27 +209,33 @@ screens:
 
       apply-setpoint-button:
         kind: button
-        enabledWhen: "state == 'idle' && form.valid && device.isOperable && !response.interlockLocked"
+        enabledWhen: "!device.stale && ['stopped','running','paused'].includes(device.state) && form.valid && !response.interlockLocked && device.isOperable && state == 'ready'"
         on:
           press:
             call: updateSetpoint
             request:
               targetTempC: form.targetTempC
-            transition: saving-setpoint
-            success: { transition: idle, show: message.setpointSaved, feedback: accept }
+            transition: sending
+            success: { transition: ready, show: message.setpointSaved, feedback: accept }
             errors:
-              validation: { transition: idle, show: fieldErrors, feedback: error }
-              busy: { transition: idle, show: message.deviceBusy, feedback: error }
-              default: { transition: idle, show: message.setpointFailed, feedback: error }
+              validation: { transition: ready, show: fieldErrors, feedback: error }
+              interlock: { transition: ready, show: message.interlock, feedback: error }
+              state-conflict: { transition: ready, show: message.stateConflict, feedback: error }
+              busy: { transition: ready, show: message.deviceBusy, feedback: error }
+              default: { transition: ready, show: message.setpointFailed, feedback: error }
 
       status-message:
         kind: text
         description: >-
-          message.started = "運転を開始しました" (message--success),
-          message.paused = "運転を一時停止しました" (message--success),
-          message.stopped = "運転を停止しました" (message--success),
-          message.alarmReset = "アラームをリセットしました" (message--success),
+          message.started = "運転開始を受け付けました" (message--success),
+          message.paused = "一時停止を受け付けました" (message--success),
+          message.stopped = "停止を受け付けました" (message--success),
+          message.emergencyStopped = "非常停止を送信しました" (message--warning),
+          message.emergencyStopFailed = "非常停止の送信に失敗しました。ハードウェア非常停止スイッチを押してください" (message--error),
+          message.alarmReset = "アラームリセットを受け付けました" (message--success),
           message.setpointSaved = "目標温度を適用しました" (message--success),
+          message.interlock = "インターロック作動中のため操作できません" (message--error),
+          message.stateConflict = "現在の装置状態ではこの操作を受け付けられません" (message--warning),
           message.deviceBusy = "装置がビジー状態のため操作を受け付けられません" (message--warning),
           message.loadFailed = "装置状態の取得に失敗しました" (message--error),
           message.actionFailed = "コマンドの実行に失敗しました" (message--error),

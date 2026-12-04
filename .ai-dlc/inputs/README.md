@@ -8,8 +8,9 @@ Place the inputs of one development item here. The harness and the AI never modi
 | --- | --- | --- | --- |
 | `requirements/` | Functional / non-functional requirements with IDs (`REQ-xxx-001`) | Markdown / YAML | *Why* and *what* |
 | `ui-design/` | Screen design mock. Every element the implementation must reproduce has `data-ui-id="<ui-id>"` | HTML + CSS | Structure and look |
-| `api-specs/` | Device REST API with an `operationId` on every operation | OpenAPI 3.x (YAML/JSON) | External contract |
+| `api-specs/` | Device REST API with an `operationId` on every operation (drafts mark open questions with `x-review` and provenance with `x-draft-source`) | OpenAPI 3.x (YAML/JSON) | External contract |
 | `ui-bindings/` | `ui-bindings.yaml`: element × event → API call, request / response mapping, screen states, error handling | YAML ([JSON Schema](../config/schemas/ui-bindings.schema.json)) | The link between UI and API |
+| `device-model/` | *(Optional; required for physical device control)* `device-model.yaml`: device state machine, command `allowedIn` / `confirm` / `priority: emergency`, `SAF-*` safety rules, error table, timing | YAML | Device states & safety invariants |
 | `subsystem-tests/` | Subsystem test specification written by QA. Elements referenced as `@ui-id` | Excel `*.xlsx` | Acceptance criteria |
 | `human-baseline/` | `human-qcd.json`: QCD records of the same requirement developed by humans | JSON | Benchmark |
 
@@ -23,11 +24,10 @@ stable IDs on both sides (`data-ui-id`, `operationId`), so the harness can check
 
 ## Checklist before `npm run aidlc:run`
 
-1. `npm run aidlc:validate-inputs` reports **0 errors** (warnings are worth reading).
-2. Every requirement ID is referenced by a screen (`requirements:`); every screen requirement is verified by an
-   Excel case (`要件ID` column, or `REQ-…` in `備考` / notes).
+1. `npm run aidlc:validate-inputs` reports **0 errors** (warnings are worth reading). Any remaining `x-review` in OpenAPI fails Gate 0 and writes `.ai-dlc/outputs/reports/openapi-review.md`.
+2. Every requirement ID is referenced by a screen (`requirements:`); every screen requirement (and every `SAF-*` rule when `device-model.yaml` is present) is verified by an Excel case (`要件ID` column, or `REQ-…` in `備考` / notes).
 3. Every Excel case has steps, at least one expected result (UI / CSS / API) and the mocked API responses it needs.
-4. `.ai-dlc/outputs/reports/binding-matrix.md` reads correctly to a reviewer.
+4. `.ai-dlc/outputs/reports/binding-matrix.md` (and `.ai-dlc/outputs/reports/safety-matrix.md` when `device-model.yaml` is used) reads correctly to a reviewer.
 
 ## Excel layout
 

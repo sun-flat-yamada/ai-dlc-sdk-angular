@@ -188,6 +188,7 @@ export interface AidlcPaths {
     subsystemTests: string;
     humanBaseline: string;
     uiBindings: string;
+    deviceModel: string;
   };
   references: string;
   skills: string;
@@ -218,6 +219,7 @@ export function resolvePaths(root: string): AidlcPaths {
       subsystemTests: path.join(inputs, 'subsystem-tests'),
       humanBaseline: path.join(inputs, 'human-baseline'),
       uiBindings: path.join(inputs, 'ui-bindings'),
+      deviceModel: path.join(inputs, 'device-model'),
     },
     references: path.join(aidlc, 'references'),
     skills: path.join(root, '.github', 'skills'),

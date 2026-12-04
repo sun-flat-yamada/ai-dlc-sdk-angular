@@ -128,83 +128,67 @@ UI デザイナーやモック作成ツールが出力した静的 HTML/CSS に�
 3. **画面横断で共通ヘッダー等から呼ばれる API には `x-ui-binding: shared` を付ける**: これにより、対象画面の `ui-bindings.yaml` で直接束縛していなくても Gate 0 の未使用 API 警告を抑制できる。
 4. **リクエスト／レスポンスの `required` と型・`enum` を省略しない**:
    - `object` の `properties` を省略すると Gate 0 が `request` マッピングや `source.path`（JSONPath）の実在検査を行えない。
-5. **装置が実際に返しうる異常系ステータスコードをすべて宣言する**:
-   - `400`: 入力値・範囲エラー（項目別エラー `fieldErrors: { [field]: message }` スキーマを含める）
-   - `409` または `503`: 装置状態競合・ビジー（例: ウォームアップ中や別ジョブ実行中のためコマンド受付不可）
-   - `404`: 対象ユニット・レシピ不在
-   - `500` / `504`: 内部異常・PLC/ファームウェア応答タイムアウト
+5. **装置が実際に返しうる異常系ステータスコードと機械判別用 `code` をすべて宣言する**:
+   - `400`: 入力値・範囲エラー（`code: VALIDATION_FAILED` + 項目別エラー `fieldErrors: { [field]: message }` スキーマを含める）
+   - `409`: 装置状態競合（`code: STATE_CONFLICT`）または安全インターロック拒否（`code: INTERLOCK_LOCKED`）— **同じ HTTP `409` でもエラー本文の `code` プロパティで GUI が文言を出し分けられるようにする**
+   - `503`: 装置ビジー（`code: DEVICE_BUSY`）
+   - `202`: 受付時点で返り、完了をポーリングで確認する非同期コマンド（`startRun`, `stopRun` 等）は `200` 完了応答と混同しないよう `202` を宣言する
+6. **設定値・数値フィールドには必ず `minimum` / `maximum` を明記する**（`aidlc:check-openapi` が上下限未定義の数値を警告する）。
+
+#### OpenAPI がまだ存在しない場合の「たたき台生成 → `x-review` 確定」フロー（Skill `ng12-06`）
+
+レガシー装置で OpenAPI 仕様書が未整備な場合は、コマンド一覧表・通信メモ・既存 Angular 12 の `*.service.ts`・実機キャプチャ JSON（`examples/<operationId>-<status>.json`）を `.ai-dlc/inputs/api-specs/sources/` に置き、Skill `ng12-06-openapi-draft` にたたき台を作らせる（サンプル: [kit/inputs-example/api-draft-example/](kit/inputs-example/api-draft-example/)）。
+
+- AI は根拠を `x-draft-source: "sources/command-list.md #3"` に記録し、未確定事項は推測せず **`x-review`（`question`, `options`, `safety: true/false`, `owner`）** を付与する（※ YAML の `#` コメント化を防ぐため文字列は必ず `"..."` で囲む）。
+- `npm run sandbox -- exec npm run aidlc:check-openapi`（および Gate 0）は、**`x-review` が 1 件でも残っていると機械的に `ERROR` で停止** し、安全項目（`safety: true`）を先頭に並べた判断表 `.ai-dlc/outputs/reports/openapi-review.md` を出力する。
+- ファームウェア担当者が `openapi-review.md` に回答を記入して **先に判断記録をコミット（Commit-Before-Delete）** してから OpenAPI 本体を更新し、`x-review` を削除する。
+
+---
+
+### 3.3b インプット 3b: 装置モデル・安全制約定義（`.ai-dlc/inputs/device-model/device-model.yaml`）
+
+装置制御 GUI には、**画面の状態**（`loading` / `ready` / `sending` / `error`）とは別に、**物理装置側の状態**（`stopped` / `preparing` / `running` / `paused` / `stopping` / `fault`）が存在する。「どの装置状態でどのコマンドを許すか」「確認ダイアログを必須にするか」「非常停止はどう扱うか」「何秒通信が途絶えたら操作をロックするか」を散文の要件書だけに書くと AI が見落とすため、**`device-model.yaml`** に構造化して定義する（完全記入例: [kit/inputs-example/device-model/device-model.yaml](kit/inputs-example/device-model/device-model.yaml)）。
+
+- **`state`**: `values`（装置状態の一覧）、`source`（状態を読む `operationId`・JSONPath・周期）、`staleAfter`（例: `5s` — この時間更新できなければ `device.stale` とする）。
+- **`commands`**（OpenAPI の書き込み系 `operationId` ごとに 1 エントリ）:
+  - `allowedIn`: 許容する装置状態の配列（例: `[stopped, paused]`）または `any`。
+  - `confirm`: `required`（確認モーダル必須）または `none`。
+  - `priority`: `normal` または **`emergency`（非常停止専用：`allowedIn: any` かつ確認なし・常時有効を強制）**。
+  - `safety`: 紐付く `SAF-*` 安全制約 ID の配列。
+  - `expect`: 非同期コマンド受付後に至るべき装置状態と目安時間（例: `{ state: [preparing, running], within: 10s }`）。
+- **`safety`（`SAF-001`〜）**: `kind`（`interlock` / `confirm` / `limit` / `emergency` / `stale` / `permission` / `lockout` / `other`）と 1 文の安全規定。**安全責任者がレビュー・承認する。**
+- **`errors` / `timing`**: エラー種別ごとの HTTP ステータス・`codes`・一字一句そのまま表示する `message`、およびタイムアウト・ポーリング周期。
 
 ---
 
 ### 3.4 インプット 4: UI ⇄ API ⇄ 状態バインディング契約（`.ai-dlc/inputs/ui-bindings/ui-bindings.yaml`）
 
-**本開発フローの中核となる最重要ファイルである。** デザイン HTML と OpenAPI の間にある「画面の状態機械・イベント・リクエスト変換・エラーハンドリング」を 1 ファイルで宣言する。VS Code では先頭行に `# yaml-language-server: $schema=../../config/schemas/ui-bindings.schema.json` を書くことでリアルタイム補完と型検査が効く。
+**本開発フローの中核となる最重要ファイルである。** デザイン HTML・OpenAPI・`device-model.yaml` の間にある「画面の状態機械・イベント・確認ダイアログ・リクエスト変換・エラーハンドリング」を 1 ファイルで宣言する。VS Code では先頭行に `# yaml-language-server: $schema=../../config/schemas/ui-bindings.schema.json` を書くことでリアルタイム補完と型検査が効く。
 
-#### 装置制御ダッシュボードにおける状態設計の鉄則（デッドロック防止）
+#### 装置制御ダッシュボードにおける状態・安全ゲート設計の鉄則
 
-> **重要（Issue #38 の教訓）**: アクション完了後に `saved` や `completed` のような専用終端状態へ遷移させたまま、`enabledWhen: "state == 'idle'"` としてしまうと、**1 回操作した後に全ボタン・入力欄が永久に操作不能になる**。
-> 装置制御ダッシュボードでは、以下のいずれかに統一する：
-> - **パターン A（推奨）**: 即時完了アクションの成功時は `transition: idle`（通常待機・編集可能状態）へ戻し、完了通知は `show: message.commandAccepted` でステータスバナーに表示する。
-> - **パターン B**: 確認モーダルを伴う危険操作（停止・リセット等）は `idle` →（押下）→ `confirming` →（確定押下）→ `executing` →（API 応答）→ `idle` と明確な閉路を作る。
-
-#### `ui-bindings.yaml` の主要構造（抜粋イメージ）
-
-```yaml
-# yaml-language-server: $schema=../../config/schemas/ui-bindings.schema.json
-version: 1
-apiSpecs:
-  - device-control.openapi.yaml
-
-screens:
-  device-dashboard:
-    title: 装置制御ダッシュボード
-    route: /dashboard
-    requirements:
-      [REQ-DASH-001, REQ-DASH-002, REQ-DASH-003, REQ-DASH-004, REQ-DASH-005, REQ-DASH-006, REQ-DASH-007, REQ-DASH-008]
-    design: device-dashboard.html
-    states: [loading, idle, confirming-stop, executing, saving-setpoint, error]
-    initial: loading
-    onEnter:
-      call: getDashboardSummary
-      success: { transition: idle }
-      errors:
-        busy: { transition: error, show: message.loadFailed }
-        default: { transition: error, show: message.loadFailed }
-    static: [dashboard-page, dashboard-title, telemetry-panel, control-panel, setpoint-panel]
-    elements:
-      run-state-badge:
-        kind: text
-        source: { call: getDashboardSummary, poll: 2s, path: $.runState }
-        map:
-          stopped: 停止中
-          running: 運転中
-          paused: 一時停止中
-          fault: 異常停止
-      start-button:
-        kind: button
-        enabledWhen: "state == 'idle' && device.isOperable && response.runState == 'stopped' && !response.interlockLocked"
-        on:
-          press:
-            call: executeDeviceAction
-            request:
-              action: "'start'"
-            transition: executing
-            success: { transition: idle, show: message.started, feedback: accept }
-            errors:
-              busy: { transition: idle, show: message.deviceBusy, feedback: error }
-              default: { transition: idle, show: message.actionFailed, feedback: error }
-```
+1. **デッドロック防止（Issue #38 の教訓）**: 通常コマンドの送信中は `transition: sending` とし、成功時・失敗時ともに `transition: ready`（待機・再操作可能状態）へ戻す。
+2. **肯定形での `device.state` ゲートと `!device.stale` 必須化**:
+   - 制限付きコマンドの `enabledWhen` は `device.state != 'running'` のような否定形ではなく、`(device.state == 'stopped' || device.state == 'paused')` または `['running','paused'].includes(device.state)` の **肯定形** で記述し、先頭に `!device.stale &&` と末尾に `&& state == 'ready'` を付ける。
+3. **確認必須コマンド（`confirm: required`）の宣言方法**:
+   - コマンドボタン側に `confirm: { dialog: stop-confirm-dialog, message: "装置の運転を停止しますか？" }` と `call: stopRun` を書き、ダイアログ内の確定ボタンに `on: { press: { confirms: stop-button } }`、キャンセルボタンに `on: { press: { cancels: stop-button } }`（API `call` 厳禁）を書く。
+4. **非常停止ボタン（`priority: emergency`）の絶対自由則**:
+   - 非常停止要素には `enabledWhen`・`visibleWhen`・`transition`・`confirm` を **一切付けてはならない**（Gate 0 が違反を即エラーにする）。
 
 *(完全版は [kit/inputs-example/ui-bindings/ui-bindings.yaml](kit/inputs-example/ui-bindings/ui-bindings.yaml) を参照)*
 
-#### Gate 0（`npm run aidlc:validate-inputs`）が実行前にエラー検出する項目
+#### Gate 0（`npm run aidlc:validate-inputs`）が実行前に機械検査する全項目
 
-- HTML 内の全 `data-ui-id` が `elements:` または `static:` に漏れなく・重複なく存在するか（逆方向の孤立参照もエラー）
+- OpenAPI 内に未解決の `x-review`（引用符漏れによる空の `x-review:` を含む）が 1 件も残っていないか（残っていれば `openapi-review.md` を出力して停止）
+- HTML 内の全 `data-ui-id` が `elements:` または `static:` に漏れなく・重複なく存在するか
 - `initial` およびすべての `transition` 先が `states:` に宣言されているか
-- すべての `call:` が OpenAPI の `operationId` に実在するか
-- `request:` の各キーが OpenAPI `requestBody` スキーマのプロパティに実在するか（必須プロパティの未マッピングは警告）
-- `source.path`（例: `$.runState`）が OpenAPI `200` レスポンススキーマのプロパティ階層に実在するか
-- Excel テスト仕様書の `@ui-id`、モック API パス、期待送信リクエストのパスと JSON キー、要件 ID カバレッジがすべて整合しているか
+- すべての `call:` が OpenAPI の `operationId` に実在し、`request:` キーと `source.path` がスキーマと完全一致するか
+- **`device-model.yaml` 4 段階安全検査**:
+  1. `<...>` / `UNKNOWN` の未記入残存が無いか、非常停止が `allowedIn: any` かつ確認無しになっているか
+  2. 複数 OpenAPI 間の `operationId` 重複が無いか、状態変更 API が `commands` から漏れていないか
+  3. コマンドが `on.press` 以外から呼ばれていないか、`enabledWhen` が `allowedIn` と `!device.stale` と `lockout` を満たしているか、非常停止が無制限か、確認ダイアログの `on.press.confirms` / `cancels` が揃っているか
+  4. **すべての `SAF-*` 安全制約を検証する Excel サブシステムテストケースが存在するか**（追跡表 `safety-matrix.md` を自動生成）
+- Excel テスト仕様書の `@ui-id`、モック API パス（`servers` ベースパス込み）、期待送信リクエストのパスと JSON キー、要件 ID カバレッジがすべて整合しているか
 
 ---
 

@@ -126,6 +126,20 @@
   border-color: var(--panel-danger);
 }
 
+.btn--estop {
+  background-color: rgb(185, 28, 28); /* (test) */
+  border: 2px solid #fca5a5;
+  font-weight: 800;
+}
+
+.dash__stale-banner {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background-color: rgb(120, 53, 15); /* (test) */
+  font-weight: 700;
+}
+
 .field {
   min-height: var(--panel-touch-min);
   width: 100%;

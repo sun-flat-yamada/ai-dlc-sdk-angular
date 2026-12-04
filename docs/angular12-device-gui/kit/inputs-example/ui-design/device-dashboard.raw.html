@@ -10,8 +10,13 @@
       <span class="led led--running" aria-hidden="true"></span>
       <span class="badge badge--running">運転中</span>
       <span class="interlock interlock--ok">インターロック: 正常</span>
+      <button type="button" class="btn btn--estop">非常停止</button>
     </div>
   </header>
+
+  <div class="dash__stale-banner" role="alert">
+    通信が途絶えています（最終取得から 5 秒超過）。非常停止以外の操作をロックしました。
+  </div>
 
   <div class="dash__loading">読込中…</div>
 
@@ -71,5 +76,5 @@
     </div>
   </div>
 
-  <p class="message message--success" role="status">運転を開始しました</p>
+  <p class="message message--success" role="status">運転開始を受け付けました</p>
 </section>

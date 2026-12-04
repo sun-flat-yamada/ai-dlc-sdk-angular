@@ -122,7 +122,8 @@ mechanically. Details and rationale: [docs/input-format.md](docs/input-format.md
 | `npm run aidlc:sandbox-check` | Is this process inside the sandbox (container, egress firewall, no host credentials)? |
 | `npm run aidlc:init-check` | Environment check (Node, git, Copilot CLI, Angular CLI, Playwright, inputs, skills) |
 | `npm run aidlc:parse-excel` | Excel subsystem tests → structured JSON + checklist |
-| `npm run aidlc:validate-inputs` | Gate 0: `ui-bindings.yaml` ⇄ HTML ⇄ OpenAPI ⇄ requirements ⇄ Excel; writes the binding matrix |
+| `npm run aidlc:check-openapi` | Standalone OpenAPI contract & `x-review` draft check (`openapi-review.md`) |
+| `npm run aidlc:validate-inputs` | Gate 0: `ui-bindings.yaml` ⇄ HTML ⇄ OpenAPI ⇄ `device-model.yaml` ⇄ requirements ⇄ Excel; writes `binding-matrix.md` (`safety-matrix.md`) |
 | `npm run aidlc:guard` | Boundary check against the baseline (`--revert`, `--snapshot`, `--baseline <ref>`) |
 | `npm run aidlc:gate` | Gates 0-4 (`--only build,unit`, `--json`) |
 | `npm run aidlc:run` | Full loop (`--max-iterations N`, `--dry-run`, `--skip-post`, `--allow-dirty`, `--no-revert`) |
@@ -140,9 +141,9 @@ mechanically. Details and rationale: [docs/input-format.md](docs/input-format.md
 .devcontainer/   sandbox: Dockerfile, devcontainer.json, egress firewall, allow-list
 .ai-dlc/
   config/        aidlc.config.yaml, boundary-policy.yaml, schemas/
-  inputs/        requirements/ ui-design/ api-specs/ ui-bindings/ subsystem-tests/ human-baseline/  (sample: REQ-NET)
+  inputs/        requirements/ ui-design/ api-specs/ device-model/ ui-bindings/ subsystem-tests/ human-baseline/  (sample: REQ-NET)
   references/    existing-architecture, reusable-catalog, panel-hardware-constraints, coding-and-test-conventions
-  tools/         orchestrator, copilot-cli-adapter, boundary-guard, excel-to-test-ast, validate-inputs,
+  tools/         orchestrator, copilot-cli-adapter, boundary-guard, excel-to-test-ast, check-openapi, validate-inputs,
                  gate-runner, qcd-calculator, subsystem-kit, install, tests/
   outputs/       generated-tests/ reverse-docs/ telemetry/ reports/   (generated, git-ignored)
 .github/skills/  01-context-and-boundary … 06-qcd-benchmark (Agent Skills for Copilot CLI)

@@ -6,16 +6,19 @@ import { z } from 'zod';
  *
  * Expressions (`enabledWhen`, `visibleWhen`, `request` values) use a tiny vocabulary:
  *   state            current screen state
+ *   device.state     current device state (from device-model.yaml state.source)
+ *   device.stale     true when device status poll exceeded staleAfter
+ *   device.isOperable  PanelStatusService.isOperable()
+ *   confirming       data-ui-id of the button awaiting modal confirmation
  *   form.<field>     value of an input / toggle bound with `bind`
  *   form.valid       every validated input is valid
- *   device.isOperable  PanelStatusService.isOperable()
  *   response.<path>  body of the last successful response of the event
  * They are specifications for the implementer (AI), not evaluated by the harness.
  */
 
 const id = z.string().regex(/^[a-z][a-z0-9-]*$/, 'kebab-case identifier');
 
-/** API error kinds (ApiError.kind in src/app/core/http/api-error.ts). */
+/** Built-in API error kinds (ApiError.kind in src/app/core/http/api-error.ts). */
 export const ERROR_KINDS = [
   'validation',
   'busy',
@@ -34,6 +37,13 @@ const outcomeSchema = z.object({
   feedback: z.enum(['click', 'accept', 'error']).optional(),
 });
 
+const confirmSchema = z.object({
+  /** Confirmation dialog container `data-ui-id`. */
+  dialog: id,
+  /** Verbatim confirmation message displayed inside the dialog. */
+  message: z.string().optional(),
+});
+
 const actionSchema = outcomeSchema.extend({
   /** OpenAPI operationId to call. Omit for local-only actions. */
   call: z.string().optional(),
@@ -43,9 +53,15 @@ const actionSchema = outcomeSchema.extend({
   params: z.record(z.string(), z.string()).optional(),
   /** Navigate to a route (local action). */
   navigate: z.string().optional(),
+  /** Confirmation gate required before sending `call` (`device-model.yaml` `confirm: required`). */
+  confirm: confirmSchema.optional(),
+  /** Element `data-ui-id` whose pending confirmation this button approves (`on.press`). */
+  confirms: id.optional(),
+  /** Element `data-ui-id` whose pending confirmation this button aborts (`on.press`). */
+  cancels: id.optional(),
   success: outcomeSchema.optional(),
-  /** Outcome per ApiError kind; `default` covers the others. */
-  errors: z.partialRecord(z.enum([...ERROR_KINDS, 'default']), outcomeSchema).optional(),
+  /** Outcome per ApiError kind (or custom kind in `device-model.yaml`); `default` covers the others. */
+  errors: z.record(id, outcomeSchema).optional(),
 });
 
 const sourceSchema = z.object({

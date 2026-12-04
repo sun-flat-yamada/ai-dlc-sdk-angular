@@ -173,23 +173,26 @@ flowchart LR
 │   ├── inputs/                              # [immutable / 案件ごとに人間が配置・凍結] ★コード生成の単一正本群★
 │   │   ├── requirements/                    #   1. 機能・非機能・安全要件 (REQ-DASH-*.md)
 │   │   ├── ui-design/                       #   2. デザイン HTML/CSS (data-ui-id 付与済み device-dashboard.html/.css)
-│   │   ├── api-specs/                       #   3. REST API 仕様 (OpenAPI 3.1: device-control.openapi.yaml)
-│   │   ├── ui-bindings/                     #   4. 画面要素 ⇄ API ⇄ 状態遷移契約 (ui-bindings.yaml)
-│   │   ├── subsystem-tests/                 #   5. QA サブシステムテスト仕様書 (ST-DASH-*.xlsx)
-│   │   └── human-baseline/                  #   6. (任意) QCD 比較用人間開発実績 (human-qcd.json)
-│   ├── tools/                               # [immutable] Gate 0〜4 検証・Excel 変換・Playwright キット (Node 22/24 で実行)
+│   │   ├── api-specs/                       #   3. REST API 仕様 (OpenAPI 3.1: device-control.openapi.yaml; 元資料は sources/)
+│   │   ├── device-model/                    #   4. 装置モデル・安全制約 (device-model.yaml: SAF-*, allowedIn, emergency, staleAfter)
+│   │   ├── ui-bindings/                     #   5. 画面要素 ⇄ API ⇄ 状態遷移契約 (ui-bindings.yaml)
+│   │   ├── subsystem-tests/                 #   6. QA サブシステムテスト仕様書 (ST-DASH-*.xlsx)
+│   │   └── human-baseline/                  #   7. (任意) QCD 比較用人間開発実績 (human-qcd.json)
+│   ├── tools/                               # [immutable] Gate 0〜4 検証・OpenAPI/装置モデル検査・Excel 変換 (Node 22/24 で実行)
 │   └── outputs/                             # [rebuildable, git-ignored]
 │       ├── generated-tests/                 #   subsystem-cases.{json,md} および Playwright E2E (*.spec.ts)
-│       ├── reports/                         #   binding-matrix.md, change-impact-map.md, final-quality-gate.md
+│       ├── reports/                         #   binding-matrix.md, safety-matrix.md, openapi-review.md, change-impact-map.md
 │       └── reverse-docs/                    #   人間レビュー用 4 軸リバース設計書 (01〜04-*.md)
 │
-└── .github/skills/ (または .claude/skills/, .kiro/skills/) # [immutable]
+└── .github/skills/ (または .claude/skills/, .kiro/skills/) # [immutable] kit/install.sh で一括配置可
     ├── ng12-00-brownfield-reverse-spec/SKILL.md
     ├── ng12-01-context-and-boundary/SKILL.md
     ├── ng12-02-dashboard-action-impl/SKILL.md
     ├── ng12-03-excel-subsystem-gate/SKILL.md
     ├── ng12-04-self-healing-fix/SKILL.md
-    └── ng12-05-reverse-spec-doc/SKILL.md
+    ├── ng12-05-reverse-spec-doc/SKILL.md
+    ├── ng12-06-openapi-draft/SKILL.md
+    └── ng12-07-device-model-and-simulator/SKILL.md
 ```
 
 > **別リポジトリ出力になるもの**: 初回に [aws-samples/sample-reverse-spec-flow](https://github.com/aws-samples/sample-reverse-spec-flow)（または `codebase-atlas`）を実行した場合、解析対象を一切汚さない設計のため、隣に `<your-angular12-device-gui>-spec/` リポジトリが作られる。そこから得られた知見を上記の `.ai-dlc/references/*.md` に凝縮して配置し、詳細仕様 `specs/source-index.md` は必要時に参照する二段構えを採る（詳細は [第3章](03-brownfield-reverse-spec.md)）。

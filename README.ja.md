@@ -118,7 +118,8 @@ Excel のテストケースも `@ui-id` で要素を指すため、要件から�
 | `npm run aidlc:sandbox-check` | このプロセスが Sandbox 内か（コンテナ、外向き通信ファイアウォール、ホストの認証情報なし） |
 | `npm run aidlc:init-check` | 環境チェック（Node、git、Copilot CLI、Angular CLI、Playwright、インプット、Skills） |
 | `npm run aidlc:parse-excel` | Excel のサブシステムテスト → 構造化 JSON とチェックリスト |
-| `npm run aidlc:validate-inputs` | Gate 0: `ui-bindings.yaml` ⇄ HTML ⇄ OpenAPI ⇄ 要件 ⇄ Excel。対応表（binding matrix）も出力 |
+| `npm run aidlc:check-openapi` | OpenAPI 単体の契約・`x-review` たたき台検査（`openapi-review.md` 出力） |
+| `npm run aidlc:validate-inputs` | Gate 0: `ui-bindings.yaml` ⇄ HTML ⇄ OpenAPI ⇄ `device-model.yaml` ⇄ 要件 ⇄ Excel。`binding-matrix.md`（`safety-matrix.md`）も出力 |
 | `npm run aidlc:guard` | baseline に対する境界チェック（`--revert`、`--snapshot`、`--baseline <ref>`） |
 | `npm run aidlc:gate` | Gate 0-4（`--only build,unit`、`--json`） |
 | `npm run aidlc:run` | ループ全体（`--max-iterations N`、`--dry-run`、`--skip-post`、`--allow-dirty`、`--no-revert`） |
@@ -136,9 +137,9 @@ Excel のテストケースも `@ui-id` で要素を指すため、要件から�
 .devcontainer/   Sandbox: Dockerfile、devcontainer.json、外向き通信ファイアウォール、許可リスト
 .ai-dlc/
   config/        aidlc.config.yaml、boundary-policy.yaml、schemas/
-  inputs/        requirements/ ui-design/ api-specs/ ui-bindings/ subsystem-tests/ human-baseline/（サンプル: REQ-NET）
+  inputs/        requirements/ ui-design/ api-specs/ device-model/ ui-bindings/ subsystem-tests/ human-baseline/（サンプル: REQ-NET）
   references/    existing-architecture、reusable-catalog、panel-hardware-constraints、coding-and-test-conventions
-  tools/         orchestrator、copilot-cli-adapter、boundary-guard、excel-to-test-ast、validate-inputs、
+  tools/         orchestrator、copilot-cli-adapter、boundary-guard、excel-to-test-ast、check-openapi、validate-inputs、
                  gate-runner、qcd-calculator、subsystem-kit、install、tests/
   outputs/       generated-tests/ reverse-docs/ telemetry/ reports/（生成物、git 管理外）
 .github/skills/  01-context-and-boundary … 06-qcd-benchmark（Copilot CLI 用の Agent Skills）
