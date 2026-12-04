@@ -1,0 +1,163 @@
+openapi: 3.1.1
+info:
+  title: Device Control Dashboard REST API
+  version: 1.0.0
+  description: |
+    REST API exposed by the controller unit to the Angular 12 device-control GUI.
+    HTTP 400 returns ValidationError with fieldErrors; HTTP 409/503 indicates device busy/interlock contention.
+servers:
+  - url: /api/v1
+paths:
+  /session/status:
+    get:
+      operationId: getDeviceSessionStatus
+      summary: Global device operability status polled by shared shell
+      x-ui-binding: shared
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceSessionStatus' }
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      summary: Current device operating state, interlock flag, sensor readings and active alarms
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardSummary' }
+        '503':
+          $ref: '#/components/responses/Busy'
+  /device/actions:
+    post:
+      operationId: executeDeviceAction
+      summary: Trigger a state-changing control action (start, pause, stop, resetAlarm)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceActionRequest' }
+      responses:
+        '200':
+          description: Action accepted by the controller
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceActionResponse' }
+        '409':
+          $ref: '#/components/responses/ConflictBusy'
+        '503':
+          $ref: '#/components/responses/Busy'
+  /device/setpoints:
+    put:
+      operationId: updateSetpoint
+      summary: Update target chamber temperature setpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetpointUpdateRequest' }
+      responses:
+        '200':
+          description: Setpoint applied; returns updated dashboard summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardSummary' }
+        '400':
+          description: Invalid setpoint value for current recipe/mode
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationError' }
+        '409':
+          $ref: '#/components/responses/ConflictBusy'
+        '503':
+          $ref: '#/components/responses/Busy'
+components:
+  responses:
+    ConflictBusy:
+      description: Action rejected because device state or interlock transitioned concurrently
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Busy:
+      description: Controller is busy warming up or executing another sequence
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    DeviceSessionStatus:
+      type: object
+      required: [deviceName, operable]
+      properties:
+        deviceName: { type: string }
+        operable: { type: boolean }
+    AlarmItem:
+      type: object
+      required: [code, severity, message]
+      properties:
+        code: { type: string, examples: ['ALM-102'] }
+        severity: { type: string, enum: [warning, critical] }
+        message: { type: string, examples: ['冷却水流量低下'] }
+    DashboardSummary:
+      type: object
+      required: [runState, interlockLocked, chamberTempC, pressureKpa, targetTempC, activeAlarms]
+      properties:
+        runState:
+          type: string
+          enum: [stopped, running, paused, fault]
+        interlockLocked:
+          type: boolean
+        chamberTempC:
+          type: number
+          examples: [85.4]
+        pressureKpa:
+          type: number
+          examples: [101.3]
+        targetTempC:
+          type: number
+          minimum: 20
+          maximum: 200
+          examples: [80]
+        activeAlarms:
+          type: array
+          items: { $ref: '#/components/schemas/AlarmItem' }
+    DeviceActionRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [start, pause, stop, resetAlarm]
+    DeviceActionResponse:
+      type: object
+      required: [runState, acceptedAt]
+      properties:
+        runState:
+          type: string
+          enum: [stopped, running, paused, fault]
+        acceptedAt:
+          type: string
+          format: date-time
+    SetpointUpdateRequest:
+      type: object
+      required: [targetTempC]
+      properties:
+        targetTempC:
+          type: number
+          minimum: 20
+          maximum: 200
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+    ValidationError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            fieldErrors:
+              type: object
+              additionalProperties: { type: string }

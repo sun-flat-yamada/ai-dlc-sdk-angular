@@ -1,0 +1,138 @@
+# AI-DLC harness configuration adapted for an existing Angular 12 workspace (Karma + Dual-Node).
+# Copy to `.ai-dlc/config/aidlc.config.yaml` and replace `device-gui` with your angular.json project name.
+version: 1
+
+project:
+  name: device-gui
+  angularProject: device-gui
+  baseRef: HEAD
+
+output:
+  language: ja
+
+sandbox:
+  enforce: strict
+  kind: devcontainer
+  requireEgressFirewall: true
+  forbidHostCredentialBridges: true
+  egressProbeHost: example.com
+
+loop:
+  maxIterations: 5
+  autoRevertBoundaryViolations: true
+  requireCleanWorkingTree: true
+  dependencyGuard:
+    enabled: true
+    paths: [node_modules]
+    # Restore project dependencies using the Angular 12 Node 14/16 runtime if tampered with
+    restoreCommand: [npm, ci, --no-audit, --no-fund]
+    restoreTimeoutMinutes: 20
+    clearBeforeGates: [.angular/cache]
+
+copilot:
+  command: copilot
+  model: auto
+  timeoutMinutes: 60
+  promptTemplate: >-
+    Read AGENTS.md and the file {promptFile} completely and carry out the task it describes,
+    strictly following Angular 12 rules and the referenced skills in .github/skills/.
+    Work autonomously until it is done.
+  args:
+    - -p
+    - '{prompt}'
+    - --model
+    - '{model}'
+    - --trust-folder
+    - --no-ask-user
+    - --no-color
+    - --silent
+    - --usage-output-file
+    - '{usageFile}'
+    - --share
+    - '{transcriptFile}'
+    - --log-dir
+    - '{logDir}'
+    - --allow-tool
+    - write
+    - --allow-tool
+    - shell(bash scripts/dual-node-ng.sh:*)
+    - --allow-tool
+    - shell(npm:*)
+    - --allow-tool
+    - shell(npx:*)
+    - --allow-tool
+    - shell(node:*)
+    - --allow-tool
+    - shell(graphify:*)
+    - --allow-tool
+    - shell(git status:*)
+    - --allow-tool
+    - shell(git diff:*)
+    - --allow-tool
+    - shell(git log:*)
+    - --allow-tool
+    - shell(git rm:*)
+    - --deny-tool
+    - shell(git push)
+    - --deny-tool
+    - shell(git commit)
+    - --deny-tool
+    - shell(git reset)
+    - --deny-tool
+    - shell(git checkout)
+    - --deny-tool
+    - shell(git clean)
+    - --deny-tool
+    - shell(git rebase)
+
+gates:
+  build:
+    # Runs Angular 12 production build (including bundle budgets) via Node 14/16 wrapper
+    command: [bash, scripts/dual-node-ng.sh, build, --configuration, production]
+    timeoutMinutes: 15
+  lint:
+    # Requires @angular-eslint configured in angular.json (or replace with [npx, eslint, src/])
+    command: [bash, scripts/dual-node-ng.sh, lint]
+    timeoutMinutes: 10
+  unit:
+    # Angular 12 Karma flags: --watch=false --code-coverage (requires json-summary in karma.conf.js)
+    command:
+      [
+        bash,
+        scripts/dual-node-ng.sh,
+        test,
+        --watch=false,
+        --code-coverage,
+        --browsers=ChromeHeadlessCI,
+      ]
+    timeoutMinutes: 20
+    coverage:
+      summaryFile: coverage/device-gui/coverage-summary.json
+      thresholds: { statements: 80, branches: 70, functions: 80, lines: 80 }
+  subsystem:
+    # Playwright runs under Node 22/24; ensure playwright.subsystem.config.ts uses dual-node-ng.sh serve
+    command: [npx, playwright, test, --config, .ai-dlc/tools/playwright.subsystem.config.ts]
+    timeoutMinutes: 30
+    reportFile: .ai-dlc/outputs/generated-tests/report/results.json
+    requireAllCasesCovered: true
+    minPassRate: 1.0
+    requireVerifiedExpectations: true
+    structureCheck: true
+    mutation:
+      enabled: true
+      mutants: [text, value, disabled, checked, navigation, request]
+      expectTimeoutMs: 2000
+
+excel:
+  sheets: []
+  headerAliases: {}
+
+qcd:
+  currency: JPY
+  humanHourlyRate: 8000
+  aiCreditUnitCost: 6
+  premiumRequestUnitCost: 6
+  aiDlcHumanHours:
+    inputPreparation: 4
+    review: 4
+    other: 0

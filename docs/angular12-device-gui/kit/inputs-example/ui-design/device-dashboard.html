@@ -1,0 +1,91 @@
+<!--
+  Canonical design HTML with stable data-ui-id attributes on every bound and static landmark element.
+  Checked mechanically against ui-bindings.yaml and Excel (@ui-id) by Gate 0 (validate-inputs.ts).
+-->
+<link rel="stylesheet" href="device-dashboard.css" />
+<section class="dash" data-ui-id="dashboard-page">
+  <header class="dash__header">
+    <h1 class="dash__title" data-ui-id="dashboard-title">装置制御ダッシュボード</h1>
+    <div class="dash__status-cluster">
+      <span class="led led--running" data-ui-id="run-state-led" aria-hidden="true"></span>
+      <span class="badge badge--running" data-ui-id="run-state-badge">運転中</span>
+      <span class="interlock interlock--ok" data-ui-id="interlock-label">インターロック: 正常</span>
+    </div>
+  </header>
+
+  <div class="dash__loading" data-ui-id="loading-indicator">読込中…</div>
+
+  <div class="dash__error-box" data-ui-id="load-error-panel">
+    <p>装置状態の取得に失敗しました</p>
+    <button type="button" class="btn" data-ui-id="retry-load-button">再試行</button>
+  </div>
+
+  <div class="dash__grid">
+    <section class="card" data-ui-id="telemetry-panel">
+      <h2 class="card__title">テレメトリ監視</h2>
+      <dl class="metrics">
+        <div class="metrics__item">
+          <dt>チャンバー温度</dt>
+          <dd data-ui-id="chamber-temp-value">85.4 ℃</dd>
+        </div>
+        <div class="metrics__item">
+          <dt>チャンバー圧力</dt>
+          <dd data-ui-id="chamber-pressure-value">101.3 kPa</dd>
+        </div>
+      </dl>
+      <ul class="alarm-list" data-ui-id="active-alarm-list">
+        <li class="alarm-list__item">ALM-102: 冷却水流量低下</li>
+      </ul>
+    </section>
+
+    <section class="card" data-ui-id="control-panel">
+      <h2 class="card__title">運転アクション制御</h2>
+      <div class="action-buttons">
+        <button type="button" class="btn btn--primary" data-ui-id="start-button">運転開始</button>
+        <button type="button" class="btn" data-ui-id="pause-button">一時停止</button>
+        <button type="button" class="btn btn--danger" data-ui-id="stop-button">停止</button>
+        <button type="button" class="btn btn--warning" data-ui-id="reset-alarm-button">
+          アラームリセット
+        </button>
+      </div>
+    </section>
+
+    <section class="card" data-ui-id="setpoint-panel">
+      <h2 class="card__title">目標温度設定</h2>
+      <form class="setpoint-form">
+        <label class="setpoint-form__row">
+          <span>目標温度 (20〜200 ℃)</span>
+          <input
+            type="number"
+            inputmode="decimal"
+            class="field"
+            data-ui-id="target-temp-input"
+            value="80"
+          />
+        </label>
+        <p class="field-error" data-ui-id="target-temp-error">
+          目標温度は20〜200℃の範囲で入力してください
+        </p>
+        <button type="button" class="btn btn--primary" data-ui-id="apply-setpoint-button">
+          目標温度を適用
+        </button>
+      </form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" data-ui-id="stop-confirm-dialog" role="dialog" aria-modal="true">
+    <div class="modal">
+      <p class="modal__text">装置の運転を停止しますか？</p>
+      <div class="modal__actions">
+        <button type="button" class="btn" data-ui-id="cancel-stop-button">キャンセル</button>
+        <button type="button" class="btn btn--danger" data-ui-id="confirm-stop-button">
+          停止を実行
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <p class="message message--success" data-ui-id="status-message" role="status">
+    運転を開始しました
+  </p>
+</section>
