@@ -162,6 +162,7 @@ export function runInstall(
     'ui-design',
     'api-specs',
     'ui-bindings',
+    'device-model',
     'subsystem-tests',
     'human-baseline',
   ]) {

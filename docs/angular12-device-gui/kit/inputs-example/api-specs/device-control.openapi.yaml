@@ -1,17 +1,20 @@
 openapi: 3.1.1
 info:
   title: Device Control Dashboard REST API
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    REST API exposed by the controller unit to the Angular 12 device-control GUI.
-    HTTP 400 returns ValidationError with fieldErrors; HTTP 409/503 indicates device busy/interlock contention.
+    REST API exposed by the chamber process controller to the Angular 12 device-control GUI.
+    Every command uses a distinct `operationId` so `device-model.yaml` can check state gating,
+    confirmation requirements, and emergency-stop freedom mechanically.
+    All error responses carry machine-readable `code` values (`VALIDATION_FAILED`,
+    `INTERLOCK_LOCKED`, `STATE_CONFLICT`, `DEVICE_BUSY`, `INTERNAL_ERROR`).
 servers:
   - url: /api/v1
 paths:
   /session/status:
     get:
       operationId: getDeviceSessionStatus
-      summary: Global device operability status polled by shared shell
+      summary: Global device operability status polled by the shared shell
       x-ui-binding: shared
       responses:
         '200':
@@ -31,23 +34,57 @@ paths:
               schema: { $ref: '#/components/schemas/DashboardSummary' }
         '503':
           $ref: '#/components/responses/Busy'
-  /device/actions:
+  /device/commands/start:
     post:
-      operationId: executeDeviceAction
-      summary: Trigger a state-changing control action (start, pause, stop, resetAlarm)
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/DeviceActionRequest' }
+      operationId: startRun
+      summary: Request start or resume of chamber operation (asynchronous acceptance)
       responses:
-        '200':
-          description: Action accepted by the controller
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/DeviceActionResponse' }
+        '202':
+          $ref: '#/components/responses/CommandAccepted'
         '409':
-          $ref: '#/components/responses/ConflictBusy'
+          $ref: '#/components/responses/ConflictError'
+        '503':
+          $ref: '#/components/responses/Busy'
+  /device/commands/pause:
+    post:
+      operationId: pauseRun
+      summary: Request temporary pause of active chamber operation
+      responses:
+        '202':
+          $ref: '#/components/responses/CommandAccepted'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '503':
+          $ref: '#/components/responses/Busy'
+  /device/commands/stop:
+    post:
+      operationId: stopRun
+      summary: Request controlled stop of chamber operation (requires operator confirmation)
+      responses:
+        '202':
+          $ref: '#/components/responses/CommandAccepted'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '503':
+          $ref: '#/components/responses/Busy'
+  /device/commands/emergency-stop:
+    post:
+      operationId: emergencyStop
+      summary: Immediate emergency stop accepted from any device state without confirmation
+      responses:
+        '202':
+          $ref: '#/components/responses/CommandAccepted'
+        '503':
+          $ref: '#/components/responses/Busy'
+  /device/commands/reset-alarm:
+    post:
+      operationId: resetAlarm
+      summary: Clear latched fault state once interlocks are normal
+      responses:
+        '202':
+          $ref: '#/components/responses/CommandAccepted'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '503':
           $ref: '#/components/responses/Busy'
   /device/setpoints:
@@ -71,18 +108,23 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ValidationError' }
         '409':
-          $ref: '#/components/responses/ConflictBusy'
+          $ref: '#/components/responses/ConflictError'
         '503':
           $ref: '#/components/responses/Busy'
 components:
   responses:
-    ConflictBusy:
-      description: Action rejected because device state or interlock transitioned concurrently
+    CommandAccepted:
+      description: Command accepted by the controller; poll `getDashboardSummary` to observe completion
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/CommandAcceptedBody' }
+    ConflictError:
+      description: Command rejected due to safety interlock (`INTERLOCK_LOCKED`) or state transition (`STATE_CONFLICT`)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     Busy:
-      description: Controller is busy warming up or executing another sequence
+      description: Controller is busy executing another sequence (`DEVICE_BUSY`)
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -106,7 +148,7 @@ components:
       properties:
         runState:
           type: string
-          enum: [stopped, running, paused, fault]
+          enum: [stopped, preparing, running, paused, stopping, fault]
         interlockLocked:
           type: boolean
         chamberTempC:
@@ -123,20 +165,13 @@ components:
         activeAlarms:
           type: array
           items: { $ref: '#/components/schemas/AlarmItem' }
-    DeviceActionRequest:
+    CommandAcceptedBody:
       type: object
-      required: [action]
-      properties:
-        action:
-          type: string
-          enum: [start, pause, stop, resetAlarm]
-    DeviceActionResponse:
-      type: object
-      required: [runState, acceptedAt]
+      required: [acceptedAt, runState]
       properties:
         runState:
           type: string
-          enum: [stopped, running, paused, fault]
+          enum: [stopped, preparing, running, paused, stopping, fault]
         acceptedAt:
           type: string
           format: date-time
@@ -150,9 +185,13 @@ components:
           maximum: 200
     Error:
       type: object
-      required: [message]
+      required: [code, message]
       properties:
-        message: { type: string }
+        code:
+          type: string
+          enum: [VALIDATION_FAILED, INTERLOCK_LOCKED, STATE_CONFLICT, DEVICE_BUSY, INTERNAL_ERROR]
+        message:
+          type: string
     ValidationError:
       allOf:
         - $ref: '#/components/schemas/Error'

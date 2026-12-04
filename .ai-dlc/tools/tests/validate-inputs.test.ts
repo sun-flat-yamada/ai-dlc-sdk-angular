@@ -1,14 +1,22 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { parse } from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseWorkbook } from '../excel-to-test-ast.js';
 import { AidlcPaths, resolvePaths } from '../lib/config.js';
+import { gateRequires, gateStates, validateDeviceModel } from '../lib/device-model.js';
+import {
+  checkOpenApiDraft,
+  renderOpenApiReviewMarkdown,
+  reviewMarks,
+} from '../lib/openapi-draft.js';
 import { SubsystemCase, hashCases } from '../lib/subsystem-cases.js';
 import { buildSampleWorkbook } from '../samples/generate-sample-excel.js';
 import { uiBindingsJsonSchema } from '../write-schemas.js';
 import {
   extractUiIds,
   findOperationForRequest,
+  inputsGate,
   loadOperations,
   openApiPathMatches,
   renderBindingMatrix,
@@ -240,5 +248,282 @@ describe('helpers', () => {
       readFileSync(path.join(REPO_ROOT, '.ai-dlc/config/schemas/ui-bindings.schema.json'), 'utf8'),
     );
     expect(committed).toEqual(JSON.parse(JSON.stringify(uiBindingsJsonSchema())));
+  });
+});
+
+describe('OpenAPI draft review gate (x-draft-source / x-review)', () => {
+  let cleanup = () => {};
+  afterEach(() => cleanup());
+
+  it('blocks Gate 0 when x-review marks remain (including empty # comment marks) and renders safety-first review markdown', () => {
+    const repo = tempRepo();
+    cleanup = repo.cleanup;
+    copyHarness(repo.dir);
+    const paths = resolvePaths(repo.dir);
+    const specFile = path.join(paths.inputs.apiSpecs, 'device-api.openapi.yaml');
+    const draftSpec = readFileSync(specFile, 'utf8').replace(
+      '\ncomponents:\n',
+      `\n  /device/emergency-stop:
+    post:
+      operationId: emergencyStop
+      x-draft-source: "sources/command-list.md #7"
+      responses:
+        '202':
+          description: Accepted
+      x-review:
+        question: "Can emergencyStop ever return 409 or 503?"
+        options: ["202 only", "202 + 503"]
+        safety: true
+        owner: FirmwareLead
+  /device/calibrate:
+    post:
+      operationId: calibrate_sensor
+      x-draft-source: "sources/memo.txt"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                offset: { type: number }
+      responses:
+        '200':
+          description: OK
+      x-review: # unquoted hash turns value into null!
+components:
+`,
+    );
+    writeFileSync(specFile, draftSpec, 'utf8');
+
+    const doc = parse(draftSpec);
+    const marks = reviewMarks(doc, 'device-api.openapi.yaml');
+    expect(marks).toHaveLength(2);
+    expect(marks.find((m) => m.safety)?.source).toBe('sources/command-list.md #7');
+    expect(marks.find((m) => !m.safety)?.question).toMatch(/empty x-review/);
+
+    const draftReport = checkOpenApiDraft([{ file: 'device-api.openapi.yaml', doc }]);
+    const msgs = draftReport.findings.map((f) => `${f.level}: ${f.message}`);
+    expect(msgs).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/warning:.*"calibrate_sensor" is not lowerCamelCase/),
+        expect.stringMatching(/warning:.*write command declares no error response/),
+        expect.stringMatching(/warning:.*numeric field "offset" has no minimum and maximum/),
+        expect.stringMatching(/error:.*open x-review \[safety\]/),
+      ]),
+    );
+
+    const md = renderOpenApiReviewMarkdown(marks);
+    const lines = md.split('\n').filter((l) => l.startsWith('| 1 |') || l.startsWith('| 2 |'));
+    expect(lines[0]).toContain('| 1 | yes |');
+    expect(lines[1]).toContain('empty x-review');
+
+    const gate = inputsGate(paths);
+    expect(gate.status).toBe('fail');
+    expect(existsSync(path.join(paths.outputs.reports, 'openapi-review.md'))).toBe(true);
+  });
+});
+
+describe('device-model.yaml 4-level safety validator', () => {
+  let cleanup = () => {};
+  afterEach(() => cleanup());
+
+  it('parses positive device.state gates and rejects negations or unrelated expressions', () => {
+    expect([...(gateStates("device.state == 'idle' && !device.stale") ?? [])]).toEqual(['idle']);
+    expect([
+      ...(gateStates(
+        "!device.stale && (device.state == 'running' || ['paused'].includes(device.state))",
+      ) ?? []),
+    ]).toEqual(['running', 'paused']);
+    expect(gateStates("device.state != 'running'")).toBeNull();
+    expect(gateStates('device.isOperable')).toBeNull();
+    expect(gateRequires("!device.stale && state == 'ready'", /^!\s*device\.stale$/)).toBe(true);
+    expect(gateRequires("!device.stale || state == 'ready'", /^!\s*device\.stale$/)).toBe(false);
+  });
+
+  it('enforces emergency freedom, positive state gating, press-only confirm/cancel, duplicate operationId detection, and SAF-* coverage', () => {
+    const repo = tempRepo();
+    cleanup = repo.cleanup;
+    copyHarness(repo.dir);
+    const paths = resolvePaths(repo.dir);
+    mkdirSync(paths.inputs.deviceModel, { recursive: true });
+
+    // Second spec with a duplicate operationId to test Level 2 duplicate detection
+    writeFileSync(
+      path.join(paths.inputs.apiSpecs, 'extra.openapi.yaml'),
+      `openapi: 3.1.0
+info: { title: Extra, version: 1.0.0 }
+servers: [{ url: /api/v1 }]
+paths:
+  /dup:
+    post:
+      operationId: putIpv4Settings
+      responses: { '200': { description: OK } }
+`,
+      'utf8',
+    );
+
+    writeFileSync(
+      path.join(paths.inputs.deviceModel, 'device-model.yaml'),
+      `version: 1
+device: UNKNOWN
+apiSpecs:
+  - device-api.openapi.yaml
+  - extra.openapi.yaml
+state:
+  values: [ready, busy, error]
+  source: { call: getPanelStatus, path: $.state, poll: 2s }
+  staleAfter: 5s
+commands:
+  putIpv4Settings:
+    allowedIn: [ready]
+    confirm: required
+    safety: [SAF-001, SAF-002]
+  getIpv4Settings:
+    allowedIn: any
+    priority: emergency
+safety:
+  SAF-001:
+    kind: confirm
+    statement: Require confirmation before applying settings
+  SAF-002:
+    kind: stale
+    statement: Disable writes while status is stale
+`,
+      'utf8',
+    );
+
+    // Deliberately break confirm/cancel on ui-bindings.yaml: put confirms on `change`, put `call` on cancels,
+    // and gate emergency command with enabledWhen!
+    writeFileSync(
+      path.join(paths.inputs.uiDesign, 'network-settings.html'),
+      `<div data-ui-id="panel">
+        <span data-ui-id="state-badge"></span>
+        <button data-ui-id="save-btn"></button>
+        <div data-ui-id="confirm-dlg">
+          <button data-ui-id="ok-btn"></button>
+          <button data-ui-id="cancel-btn"></button>
+        </div>
+        <button data-ui-id="estop-btn"></button>
+      </div>`,
+      'utf8',
+    );
+    writeFileSync(
+      path.join(paths.inputs.uiBindings, 'ui-bindings.yaml'),
+      `version: 1
+apiSpecs: [device-api.openapi.yaml]
+screens:
+  net:
+    title: Net
+    route: /network
+    design: network-settings.html
+    states: [ready, saving]
+    initial: ready
+    static: [panel]
+    elements:
+      state-badge:
+        kind: text
+        source: { call: getPanelStatus, poll: 2s, path: $.state }
+      save-btn:
+        kind: button
+        enabledWhen: "device.state != 'busy'"
+        on:
+          press:
+            confirm: { dialog: confirm-dlg, message: "Apply?" }
+            call: putIpv4Settings
+            request:
+              dhcp: "'true'"
+              address: "'192.168.0.10'"
+              subnetMask: "'255.255.255.0'"
+              gateway: "'192.168.0.1'"
+            errors:
+              default: { show: toast.err }
+      confirm-dlg:
+        kind: container
+      ok-btn:
+        kind: button
+        on:
+          change: { confirms: save-btn }
+      cancel-btn:
+        kind: button
+        on:
+          press:
+            cancels: save-btn
+            call: getNetworkLink
+      estop-btn:
+        kind: button
+        enabledWhen: "state == 'ready'"
+        on:
+          press:
+            call: getIpv4Settings
+            errors:
+              default: { show: toast.err }
+`,
+      'utf8',
+    );
+
+    mkdirSync(path.dirname(paths.subsystemCases), { recursive: true });
+    writeFileSync(
+      paths.subsystemCases,
+      JSON.stringify({
+        schemaVersion: 1,
+        generatedAt: '2026-11-01T00:00:00.000Z',
+        sources: [],
+        casesSha256: 'x',
+        cases: [
+          {
+            id: 'ST-001',
+            sheet: 'S',
+            row: 2,
+            category: 'C',
+            title: 'T',
+            priority: 'High',
+            requirements: ['SAF-001'],
+            preconditions: [],
+            initialDeviceState: {},
+            mockApi: [],
+            steps: [],
+            expectedUi: [],
+            expectedCss: [],
+            // Wrong prefix /wrong/network/ipv4 must NOT match /api/v1/network/ipv4
+            expectedApi: [
+              { method: 'PUT', path: '/wrong/network/ipv4', raw: 'PUT /wrong/network/ipv4' },
+            ],
+            uiRefs: [],
+            notes: '',
+          },
+        ],
+        warnings: [],
+      }),
+      'utf8',
+    );
+
+    const out = validateDeviceModel({
+      modelFile: path.join(paths.inputs.deviceModel, 'device-model.yaml'),
+      paths,
+      bindings: validateInputs(paths).bindings,
+      cases: JSON.parse(readFileSync(paths.subsystemCases, 'utf8')),
+    });
+    const errs = out.findings.filter((f) => f.level === 'error').map((f) => f.message);
+    const warns = out.findings.filter((f) => f.level === 'warning').map((f) => f.message);
+
+    expect(errs).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/unresolved template placeholder or UNKNOWN/),
+        expect.stringMatching(/duplicate operationId "putIpv4Settings" across model apiSpecs/),
+        expect.stringMatching(/enabledWhen must positively constrain device\.state/),
+        expect.stringMatching(/SAF-002: putIpv4Settings must be disabled when telemetry is stale/),
+        expect.stringMatching(/confirms: save-btn must be bound on on\.press, not on\.change/),
+        expect.stringMatching(/cancel button "cancel-btn".*must not call an API operation/),
+        expect.stringMatching(/getIpv4Settings is an emergency command and must never be disabled/),
+        expect.stringMatching(/no subsystem test case verifies safety rule SAF-002/),
+      ]),
+    );
+    expect(warns).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /no subsystem test case asserts expected request PUT \/api\/v1\/network\/ipv4/,
+        ),
+      ]),
+    );
   });
 });

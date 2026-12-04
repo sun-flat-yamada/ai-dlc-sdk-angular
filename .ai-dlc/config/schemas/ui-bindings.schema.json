@@ -94,6 +94,29 @@
               "navigate": {
                 "type": "string"
               },
+              "confirm": {
+                "type": "object",
+                "properties": {
+                  "dialog": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*$"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "dialog"
+                ]
+              },
+              "confirms": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "cancels": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
               "success": {
                 "type": "object",
                 "properties": {
@@ -118,15 +141,7 @@
                 "type": "object",
                 "propertyNames": {
                   "type": "string",
-                  "enum": [
-                    "validation",
-                    "busy",
-                    "not-found",
-                    "timeout",
-                    "offline",
-                    "server",
-                    "default"
-                  ]
+                  "pattern": "^[a-z][a-z0-9-]*$"
                 },
                 "additionalProperties": {
                   "type": "object",
@@ -283,6 +298,29 @@
                       "navigate": {
                         "type": "string"
                       },
+                      "confirm": {
+                        "type": "object",
+                        "properties": {
+                          "dialog": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]*$"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "dialog"
+                        ]
+                      },
+                      "confirms": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]*$"
+                      },
+                      "cancels": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]*$"
+                      },
                       "success": {
                         "type": "object",
                         "properties": {
@@ -307,15 +345,7 @@
                         "type": "object",
                         "propertyNames": {
                           "type": "string",
-                          "enum": [
-                            "validation",
-                            "busy",
-                            "not-found",
-                            "timeout",
-                            "offline",
-                            "server",
-                            "default"
-                          ]
+                          "pattern": "^[a-z][a-z0-9-]*$"
                         },
                         "additionalProperties": {
                           "type": "object",

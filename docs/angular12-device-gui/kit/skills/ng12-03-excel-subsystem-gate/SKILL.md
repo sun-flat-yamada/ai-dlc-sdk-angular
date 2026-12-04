@@ -76,7 +76,9 @@ test.describe('装置制御ダッシュボード', () => {
      - 活性／非活性 → `toBeDisabled()` / `toBeEnabled()`
      - チェック状態 → `toBeChecked()` / `not.toBeChecked()`
      - 画面遷移 → `expect(page).toHaveURL(/\/dashboard$/)`
-7. **禁止構文**:
+7. **時間経過（通信途絶 `staleAfter`・タイムアウト）の決定論的テスト（`page.clock`）**:
+   - 「5 秒以上ポーリングが失敗し続けたら `@stale-banner` を出す（`SAF-004`）」などの時間依存ケースでは、固定スリープ（`waitForTimeout`）は絶対に使わず、`await page.clock.install()` → `await page.goto(...)` → `await page.clock.fastForward(6000)` でブラウザ時計を即座に進めて検証する。
+8. **禁止構文**:
    - `test.skip`, `test.fixme`, `test.only`, `page.waitForTimeout(...)`, `{ force: true }`, `test.info().annotations` の手動操作はすべて AST 検査で即時 FAIL となるため絶対に使わない。
 
 ## Verify

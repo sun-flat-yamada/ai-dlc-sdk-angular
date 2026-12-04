@@ -29,8 +29,10 @@ MCP 設定を有効化する前に、ホスト（または DevContainer サン�
 ls -la graphify-out/graph.json
 graphify-mcp --help
 
-# 2. Angular CLI MCP (read-only) の起動確認（Node 22/24 環境の npx で起動）
-npx -y @angular/cli mcp --help
+# 2. Angular CLI MCP ブリッジ方式の起動確認（Node 22/24 環境の npx で起動）
+# ※ Angular 12 ワークスペース内のローカル @angular/cli@12 に委譲されて失敗するのを防ぐため、
+#    --local-only と NG_DISABLE_VERSION_CHECK=true を必ず付与する（kit/configs/mcp/*.json 設定済み）
+NG_DISABLE_VERSION_CHECK=true npx -y @angular/cli@22 mcp --read-only --local-only --help
 ```
 
 ### 2.2 AI エージェントに守らせる MCP 呼び出し順序（`AGENTS.md` で強制）
@@ -44,22 +46,26 @@ npx -y @angular/cli mcp --help
 
 ---
 
-## 3. 整備済み 6 つの Skills（`ng12-00` 〜 `ng12-05`）の役割と連携関係
+## 3. 整備済み 8 つの Skills（`ng12-00` 〜 `ng12-07`）と `kit/install.sh` 一括導入
 
-本キットの [kit/skills/](kit/skills/) に収録された各 `SKILL.md` は、**入力（Read）・手順（Do）・出力（Write）・禁止事項（Forbidden）・完了条件（Done when）** が明確に構造化されている。
+`bash docs/angular12-device-gui/kit/install.sh <target-repo> --host claude,copilot,kiro` を実行することで、シンボリックリンク脱出検査を行ったうえで `src/`・`package.json`・`angular.json` に一切触れずに全 8 Skills・プロンプト集・設定雛形を一括配置できる。
 
 ```mermaid
 flowchart LR
-  S00["ng12-00<br/>brownfield-reverse-spec<br/>【初回のみ】"]
+  S00["ng12-00<br/>brownfield-reverse-spec<br/>【初回逆解析】"]
+  S06["ng12-06<br/>openapi-draft<br/>【OpenAPI たたき台】"]
+  S07["ng12-07<br/>device-model & sim<br/>【装置モデル・HIL】"]
   S01["ng12-01<br/>context-and-boundary<br/>【計画・影響分析】"]
   S03["ng12-03<br/>excel-subsystem-gate<br/>【Playwright 先行生成】"]
   S02["ng12-02<br/>dashboard-action-impl<br/>【NgModule/RxJS 実装 & UT】"]
   S04["ng12-04<br/>self-healing-fix<br/>【6分類デバッグ修復】"]
   S05["ng12-05<br/>reverse-spec-doc<br/>【4軸リバース設計書】"]
 
-  S00 -->|".ai-dlc/references/*<br/>boundary-policy.yaml"| S01
-  S01 -->|"change-impact-map.md<br/>(人間が承認)"| S03
-  S03 -->|"subsystem/*.spec.ts<br/>(Test-First)"| S02
+  S00 -->|".ai-dlc/references/*"| S01
+  S06 -->|"x-review 解消"| S07
+  S07 -->|"Gate 0 & safety-matrix.md"| S01
+  S01 -->|"change-impact-map.md"| S03
+  S03 -->|"subsystem/*.spec.ts"| S02
   S02 -->|"Gate 1-4 失敗時"| S04
   S04 -->|"再検証"| S02
   S02 -->|"Gate 1-4 全合格"| S05
@@ -68,10 +74,12 @@ flowchart LR
 | Skill 名 | 実行タイミング | 読み込む正本 | 書き込む成果物 | 最大のポイント |
 | --- | --- | --- | --- | --- |
 | **`ng12-00-brownfield-reverse-spec`** | プロジェクト導入初回（または共通基盤の大改修後） | `package.json`, `angular.json`, `karma.conf.js`, `graphify-out/GRAPH_REPORT.md`, `reverse-spec-flow` 出力 | `.ai-dlc/references/*.md` (4 文書), `.ai-dlc/config/boundary-policy.yaml` | RxJS 6.6/7.x 差異、既存 HTTP ラッパー、インターセプター、`app-routing.module.ts` ワイルドカード位置を特定 |
-| **`ng12-01-context-and-boundary`** | 各案件の実装着手前（Gate 0 通過後） | `.ai-dlc/inputs/*`, `subsystem-cases.md`, `binding-matrix.md`, `references/*`, `graphify` クエリ結果 | `.ai-dlc/outputs/reports/change-impact-map.md` | アプリコードは 1 行も書かず、要件→Excel ケース→ファイル→ゾーン整合を設計し人間の Plan Approval を仰ぐ |
-| **`ng12-03-excel-subsystem-gate`** | Plan Approval 直後・**Skill `ng12-02` より前** | `subsystem-cases.json`, `ui-bindings.yaml`, `subsystem-kit.ts` | `.ai-dlc/outputs/generated-tests/subsystem/<feature>.spec.ts` | 実装を見る前に人間仕様だけからテストを書く（テストファースト）。AST 検査とミューテーション殺傷力を満たすアサーションを強制 |
-| **`ng12-02-dashboard-action-impl`** | Skill `ng12-03` 完了後 | `change-impact-map.md`, デザイン HTML/CSS, OpenAPI, `ui-bindings.yaml`, 先行生成 Playwright テスト | `src/app/api/<res>/**`, `src/app/features/<feat>/**`, `app-routing.module.ts`（追記） | Angular 12 NgModule + `OnPush` + RxJS `exhaustMap`/`switchMap`/`takeUntil` + Karma 単体テスト（`ST-*` ID 明記）を実装 |
-| **`ng12-04-self-healing-fix`** | Gate 1〜4 のいずれかが失敗したとき | 失敗した Gate の構造化エラーログ、直前の `git diff` | 原因該当箇所への最小差分修正 + `.ai-dlc/outputs/reports/fix-notes.md` | 失敗を **B（境界）/ D（デザイン）/ A（API）/ R（流用規約）/ T（テストセレクタ）/ E（環境）** に分類。期待値改ざんや `xit` は絶対禁止 |
+| **`ng12-06-openapi-draft`** | OpenAPI 仕様書が未整備なとき（Gate 0 前） | `api-specs/sources/*`, `examples/*.json`, 既存 `*.service.ts`, デザイン HTML | `.ai-dlc/inputs/api-specs/<device>.openapi.yaml`（`x-draft-source` / `x-review` 付き）, `openapi-review.md` | 推測ゼロ。`x-review` が残る限り Gate 0 がブロックし、人間回答のコミット後に初めて印を消す |
+| **`ng12-07-device-model-and-simulator`** | 装置モデル作成時・手動確認時・実機確認（HIL）前 | 要件定義書、確定 OpenAPI、`device-model.yaml` | `device-model.yaml` 下書き（未決は `UNKNOWN`）、`tools/device-sim/server.mjs`、`hil-check.md` | ゼロ依存 Node 標準シミュレータと、人間署名用の実機確認シート（結果空欄）を生成 |
+| **`ng12-01-context-and-boundary`** | 各案件の実装着手前（Gate 0 通過後） | `.ai-dlc/inputs/*`, `subsystem-cases.md`, `binding-matrix.md`, `safety-matrix.md`, `references/*`, `graphify` | `.ai-dlc/outputs/reports/change-impact-map.md` | アプリコードは 1 行も書かず、要件→`SAF-*`→Excel ケース→ファイル→ゾーン整合を設計し人間の Plan Approval を仰ぐ |
+| **`ng12-03-excel-subsystem-gate`** | Plan Approval 直後・**Skill `ng12-02` より前** | `subsystem-cases.json`, `ui-bindings.yaml`, `subsystem-kit.ts` | `.ai-dlc/outputs/generated-tests/subsystem/<feature>.spec.ts` | 実装前に人間仕様だけからテストを書く。AST 検査・ミューテーション殺傷力・`page.clock` 時刻進行を強制 |
+| **`ng12-02-dashboard-action-impl`** | Skill `ng12-03` 完了後 | `change-impact-map.md`, デザイン HTML/CSS, OpenAPI, `device-model.yaml`, `ui-bindings.yaml`, Playwright テスト | `src/app/api/<res>/**`, `src/app/features/<feat>/**`, `app-routing.module.ts`（追記） | Angular 12 NgModule + `OnPush` + 通常コマンド `exhaustMap` / 非常停止独立経路 / `202` 再読込 + Karma 単体テスト |
+| **`ng12-04-self-healing-fix`** | Gate 1〜4 のいずれかが失敗したとき | 失敗した Gate の構造化エラーログ、直前の `git diff` | 原因該当箇所への最小差分修正 + `.ai-dlc/outputs/reports/fix-notes.md` | 失敗を **B / D / A / R / T / E** に分類。3 ラウンド未収束時は `R-escalation` で人間に判断を仰ぐ |
 | **`ng12-05-reverse-spec-doc`** | Gate 1〜4 全通過後 | `reverse-doc-facts.json`（または `git diff` + 実装コード + `subsystem-cases.json`） | `.ai-dlc/outputs/reverse-docs/01〜04-*.md` | 人間が 30 分で変更全体と安全性を監査できる 4 軸の Mermaid 図入り設計書を生成 |
 
 ---

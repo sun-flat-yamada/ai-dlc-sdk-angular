@@ -1,198 +1,63 @@
 /**
  * Gate 0 — input validation. Checks that the human inputs are consistent BEFORE any AI work:
  *
- *   ui-bindings.yaml  <->  HTML design (data-ui-id)  <->  OpenAPI (operationId, schemas)
- *                     <->  requirements (REQ IDs)    <->  Excel cases (@ui-id, API, REQ IDs)
+ *   ui-bindings.yaml  <->  HTML design (data-ui-id)  <->  OpenAPI (operationId, schemas, x-review)
+ *                     <->  device-model.yaml (SAF-*) <->  requirements (REQ IDs)
+ *                     <->  Excel cases (@ui-id, API, REQ/SAF IDs)
  *
  *   npm run aidlc:validate-inputs
  *
- * Writes .ai-dlc/outputs/reports/binding-matrix.md (element x event x API x state).
+ * Writes .ai-dlc/outputs/reports/binding-matrix.md (and safety-matrix.md / openapi-review.md when
+ * applicable).
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
 import { isMain, log, rel, runCli } from './lib/cli.js';
+import { renderDeviceSafetyMatrix, validateDeviceModel } from './lib/device-model.js';
+import {
+  Finding,
+  OperationInfo,
+  ReviewMark,
+  findOperationForRequest,
+  loadOperations,
+  openApiPathMatches,
+  propertiesOf,
+  renderOpenApiReviewMarkdown,
+  requiredOf,
+  reviewMarks,
+  schemaHasPath,
+  serverBasePath,
+} from './lib/openapi-draft.js';
 import { enforceSandbox } from './lib/sandbox.js';
 import { SubsystemCaseFile } from './lib/subsystem-cases.js';
 import { GateResult } from './lib/telemetry.js';
 import {
   ActionBinding,
+  ERROR_KINDS,
   UiBindings,
   referencedOperations,
   uiBindingsSchema,
 } from './lib/ui-bindings.js';
 
-export interface Finding {
-  level: 'error' | 'warning';
-  where: string;
-  message: string;
-}
+export {
+  Finding,
+  OperationInfo,
+  ReviewMark,
+  findOperationForRequest,
+  loadOperations,
+  openApiPathMatches,
+  schemaHasPath,
+  serverBasePath,
+};
 
-export interface OperationInfo {
-  operationId: string;
-  method: string;
-  path: string;
-  requestSchema?: JsonSchema;
-  responseSchema?: JsonSchema;
-  responseCodes: string[];
-  /** Path prefix from the first OpenAPI `servers` entry (`/api/v1`); requests on the wire carry it. */
-  basePath: string;
-  /** `x-ui-binding: shared` — used by shared modules (e.g. the status bar), not bound per screen. */
-  shared: boolean;
-  file: string;
-}
-
-interface JsonSchema {
-  $ref?: string;
-  type?: string | string[];
-  properties?: Record<string, JsonSchema>;
-  required?: string[];
-  items?: JsonSchema;
-  allOf?: JsonSchema[];
-  oneOf?: JsonSchema[];
-  anyOf?: JsonSchema[];
-}
+export { referencedOperations };
 
 /** Extracts `data-ui-id` values from HTML (duplicates included, in document order). */
 export function extractUiIds(html: string): string[] {
   const withoutComments = html.replace(/<!--[\s\S]*?-->/g, '');
   return [...withoutComments.matchAll(/data-ui-id\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]!);
-}
-
-function resolveRef(
-  doc: unknown,
-  schema: JsonSchema | undefined,
-  depth = 0,
-): JsonSchema | undefined {
-  if (!schema || depth > 20) return schema;
-  if (schema.$ref?.startsWith('#/')) {
-    const target = schema.$ref
-      .slice(2)
-      .split('/')
-      .reduce<unknown>(
-        (node, key) =>
-          (node as Record<string, unknown> | undefined)?.[
-            key.replace(/~1/g, '/').replace(/~0/g, '~')
-          ],
-        doc,
-      );
-    return resolveRef(doc, target as JsonSchema, depth + 1);
-  }
-  return schema;
-}
-
-/** Property names of an object schema, following $ref and allOf / oneOf / anyOf. */
-function propertiesOf(doc: unknown, schema: JsonSchema | undefined): Map<string, JsonSchema> {
-  const out = new Map<string, JsonSchema>();
-  const s = resolveRef(doc, schema);
-  if (!s) return out;
-  for (const [k, v] of Object.entries(s.properties ?? {})) out.set(k, v);
-  for (const part of [...(s.allOf ?? []), ...(s.oneOf ?? []), ...(s.anyOf ?? [])]) {
-    for (const [k, v] of propertiesOf(doc, part)) out.set(k, v);
-  }
-  return out;
-}
-
-function requiredOf(doc: unknown, schema: JsonSchema | undefined): string[] {
-  const s = resolveRef(doc, schema);
-  return [...(s?.required ?? []), ...(s?.allOf ?? []).flatMap((p) => requiredOf(doc, p))];
-}
-
-/** Checks that `$.a.b` exists in the schema. Returns undefined when it cannot be decided. */
-export function schemaHasPath(
-  doc: unknown,
-  schema: JsonSchema | undefined,
-  jsonPath: string,
-): boolean | undefined {
-  const parts = jsonPath
-    .replace(/^\$\.?/, '')
-    .split('.')
-    .filter(Boolean);
-  let current = resolveRef(doc, schema);
-  for (const part of parts) {
-    if (!current) return undefined;
-    const props = propertiesOf(doc, current);
-    if (props.size === 0) return undefined;
-    const next = props.get(part);
-    if (!next) return false;
-    current = resolveRef(doc, next);
-  }
-  return true;
-}
-
-/** Path part of an OpenAPI server URL (`/api/v1`, `https://host/api/v1`); '' when absent. */
-export function serverBasePath(url: string | undefined): string {
-  if (!url) return '';
-  let p = url;
-  try {
-    p = new URL(url).pathname;
-  } catch {
-    // relative server URL such as /api/v1
-  }
-  return p.replace(/\/+$/, '');
-}
-
-/** Matches `/items/{id}` style OpenAPI path templates against a concrete path (query string ignored). */
-export function openApiPathMatches(template: string, actual: string): boolean {
-  const pattern = template
-    .split(/(\{[^}]+\})/)
-    .map((part) => (part.startsWith('{') ? '[^/]+' : part.replace(/[.*+?^$()|[\]\\]/g, '\\$&')))
-    .join('');
-  return new RegExp(`^${pattern}/?$`).test(actual.split('?')[0]!);
-}
-
-/** The operation a concrete request (`PUT /api/v1/network/ipv4`) is sent to, if any. */
-export function findOperationForRequest(
-  operations: Iterable<OperationInfo>,
-  method: string,
-  requestPath: string,
-): OperationInfo | undefined {
-  for (const op of operations) {
-    if (
-      op.method === method.toUpperCase() &&
-      openApiPathMatches(op.basePath + op.path, requestPath)
-    )
-      return op;
-  }
-  return undefined;
-}
-
-export function loadOperations(file: string): { doc: unknown; operations: OperationInfo[] } {
-  const doc = parse(readFileSync(file, 'utf8')) as {
-    paths?: Record<string, Record<string, unknown>>;
-    servers?: { url?: string }[];
-  };
-  const basePath = serverBasePath(doc.servers?.[0]?.url);
-  const operations: OperationInfo[] = [];
-  for (const [p, item] of Object.entries(doc.paths ?? {})) {
-    for (const method of ['get', 'put', 'post', 'patch', 'delete']) {
-      const op = item[method] as
-        | {
-            operationId?: string;
-            'x-ui-binding'?: string;
-            requestBody?: { content?: Record<string, { schema?: JsonSchema }> };
-            responses?: Record<string, { content?: Record<string, { schema?: JsonSchema }> }>;
-          }
-        | undefined;
-      if (!op?.operationId) continue;
-      const okCode = Object.keys(op.responses ?? {}).find((c) => /^2\d\d$/.test(c));
-      operations.push({
-        operationId: op.operationId,
-        method: method.toUpperCase(),
-        path: p,
-        requestSchema: op.requestBody?.content?.['application/json']?.schema,
-        responseSchema: okCode
-          ? op.responses?.[okCode]?.content?.['application/json']?.schema
-          : undefined,
-        responseCodes: Object.keys(op.responses ?? {}),
-        basePath,
-        shared: op['x-ui-binding'] === 'shared',
-        file,
-      });
-    }
-  }
-  return { doc, operations };
 }
 
 const ERROR_CODES: Record<string, string[]> = {
@@ -201,10 +66,14 @@ const ERROR_CODES: Record<string, string[]> = {
   'not-found': ['404'],
 };
 
+const BUILTIN_ERROR_KINDS = new Set<string>([...ERROR_KINDS, 'default']);
+
 export interface ValidationResult {
   findings: Finding[];
   bindings?: UiBindings;
   operations: Map<string, OperationInfo>;
+  reviewMarks?: ReviewMark[];
+  deviceMatrix?: string;
 }
 
 export function validateInputs(paths: AidlcPaths): ValidationResult {
@@ -213,6 +82,8 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
   const warn = (where: string, message: string) =>
     findings.push({ level: 'warning', where, message });
   const operations = new Map<string, OperationInfo>();
+  const allReviewMarks: ReviewMark[] = [];
+
   const bindingsFile = path.join(paths.inputs.uiBindings, 'ui-bindings.yaml');
   const relB = rel(paths.root, bindingsFile);
   if (!existsSync(bindingsFile)) {
@@ -225,8 +96,10 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
     return { findings, operations };
   }
   const bindings = parsed.data;
+  const deviceModelFile = path.join(paths.inputs.deviceModel, 'device-model.yaml');
+  const hasDeviceModel = existsSync(deviceModelFile);
 
-  // OpenAPI
+  // OpenAPI contracts & x-review draft check
   const docs = new Map<string, unknown>();
   for (const spec of bindings.apiSpecs) {
     const file = path.join(paths.inputs.apiSpecs, spec);
@@ -234,10 +107,17 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
       err(relB, `apiSpecs: ${spec} not found in inputs/api-specs/`);
       continue;
     }
+    const relSpec = rel(paths.root, file);
     const { doc, operations: ops } = loadOperations(file);
+    for (const m of reviewMarks(doc, relSpec)) {
+      allReviewMarks.push(m);
+      err(
+        `${m.file}#${m.where}`,
+        `OpenAPI spec still has open x-review${m.safety ? ' [safety]' : ''}: ${m.question}`,
+      );
+    }
     for (const op of ops) {
-      if (operations.has(op.operationId))
-        err(rel(paths.root, file), `duplicate operationId "${op.operationId}"`);
+      if (operations.has(op.operationId)) err(relSpec, `duplicate operationId "${op.operationId}"`);
       operations.set(op.operationId, op);
       docs.set(op.operationId, doc);
     }
@@ -301,6 +181,16 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
       ]) {
         if (t && !states.has(t)) err(where(at), `transition "${t}" is not in states`);
       }
+      if (!hasDeviceModel) {
+        for (const kind of Object.keys(a.errors ?? {})) {
+          if (!BUILTIN_ERROR_KINDS.has(kind)) {
+            warn(
+              where(`${at}.errors.${kind}`),
+              `unknown error kind "${kind}" (declare custom error kinds in inputs/device-model/device-model.yaml)`,
+            );
+          }
+        }
+      }
       if (!a.call) return;
       const op = operations.get(a.call);
       usedOps.add(a.call);
@@ -341,8 +231,8 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
       for (const [kind, codes] of Object.entries(ERROR_CODES)) {
         if (
           codes.some((c) => op.responseCodes.includes(c)) &&
-          !a.errors?.[kind as keyof typeof a.errors] &&
-          !a.errors?.default
+          !a.errors?.[kind] &&
+          !a.errors?.['default']
         ) {
           warn(
             where(at),
@@ -377,6 +267,39 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
         checkAction(action, `.elements.${elId}.on.${event}`);
     }
   }
+
+  let loadedCases: SubsystemCaseFile | undefined;
+  if (existsSync(paths.subsystemCases)) {
+    loadedCases = JSON.parse(readFileSync(paths.subsystemCases, 'utf8')) as SubsystemCaseFile;
+  }
+
+  // Optional device-model.yaml 4-level validation (safety rules, allowedIn, emergency stop, confirm, cases)
+  let deviceMatrix: string | undefined;
+  const knownSafetyIds = new Set<string>();
+  if (hasDeviceModel) {
+    const deviceOut = validateDeviceModel({
+      modelFile: deviceModelFile,
+      paths,
+      bindings,
+      ...(loadedCases ? { cases: loadedCases } : {}),
+    });
+    if (deviceOut.model) {
+      for (const id of deviceOut.model.safety.keys()) knownSafetyIds.add(id);
+      for (const cmd of deviceOut.model.commands.values()) {
+        if (cmd.ui === 'none') usedOps.add(cmd.operationId);
+      }
+      deviceMatrix = renderDeviceSafetyMatrix(deviceOut);
+    }
+    const existingKeys = new Set(findings.map((f) => `${f.level}|${f.where}|${f.message}`));
+    for (const f of deviceOut.findings) {
+      const key = `${f.level}|${f.where}|${f.message}`;
+      if (!existingKeys.has(key)) {
+        findings.push(f);
+        existingKeys.add(key);
+      }
+    }
+  }
+
   for (const op of operations.values()) {
     if (!usedOps.has(op.operationId) && !op.shared)
       warn(
@@ -386,13 +309,15 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
   }
 
   // Excel cases: @ui-id references, API notation against OpenAPI, requirement traceability.
-  if (existsSync(paths.subsystemCases)) {
-    const cases = JSON.parse(readFileSync(paths.subsystemCases, 'utf8')) as SubsystemCaseFile;
-    const knownReqs = new Set(
-      [...reqText.matchAll(/\bREQ-[A-Z0-9][A-Z0-9-]*[A-Z0-9]\b/g)].map((m) => m[0]),
-    );
+  if (loadedCases) {
+    const knownReqs = new Set([
+      ...[...reqText.matchAll(/\b(?:REQ|SAF|FR|NFR|AC)-[A-Z0-9][A-Z0-9-]*[A-Z0-9]\b/g)].map(
+        (m) => m[0],
+      ),
+      ...knownSafetyIds,
+    ]);
     const covered = new Set<string>();
-    for (const c of cases.cases) {
+    for (const c of loadedCases.cases) {
       const at = `${c.sheet}!R${c.row} ${c.id}`;
       for (const ref of c.uiRefs ?? []) {
         if (!allUiIds.has(ref)) err(at, `@${ref} is not a ui-id in ui-bindings.yaml`);
@@ -449,7 +374,13 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
       }
     }
   }
-  return { findings, bindings, operations };
+  return {
+    findings,
+    bindings,
+    operations,
+    ...(allReviewMarks.length ? { reviewMarks: allReviewMarks } : {}),
+    ...(deviceMatrix ? { deviceMatrix } : {}),
+  };
 }
 
 /** Element x event x API x state matrix for humans and for the implementing agent. */
@@ -461,6 +392,12 @@ export function renderBindingMatrix(
     if (!call) return '—';
     const op = operations.get(call);
     return op ? `\`${call}\`<br>\`${op.method} ${op.path}\`` : `\`${call}\` ⚠`;
+  };
+  const targetCell = (a: ActionBinding) => {
+    if (a.navigate) return `navigate \`${a.navigate}\``;
+    if (a.confirms) return `confirms \`${a.confirms}\``;
+    if (a.cancels) return `cancels \`${a.cancels}\``;
+    return api(a.call);
   };
   const lines = ['# UI ⇄ REST API binding matrix (generated from ui-bindings.yaml)', ''];
   for (const [id, s] of Object.entries(bindings.screens)) {
@@ -504,8 +441,10 @@ export function renderBindingMatrix(
         );
       }
       for (const [event, a] of rows) {
+        if (!a) continue;
+        const trig = a.confirm ? `${event} (confirm \`${a.confirm.dialog}\`)` : event;
         lines.push(
-          `| \`${elId}\` | ${el.kind} | ${event} | ${a.navigate ? `navigate \`${a.navigate}\`` : api(a.call)} | ${
+          `| \`${elId}\` | ${el.kind} | ${trig} | ${targetCell(a)} | ${
             Object.entries(a.request ?? {})
               .map(([k, v]) => `${k}=${v}`)
               .join('<br>') || '—'
@@ -527,19 +466,35 @@ export function renderBindingMatrix(
   return lines.join('\n');
 }
 
+function writeValidationReports(paths: AidlcPaths, res: ValidationResult): string[] {
+  const written: string[] = [];
+  if (res.bindings || res.reviewMarks?.length || res.deviceMatrix) {
+    mkdirSync(paths.outputs.reports, { recursive: true });
+  }
+  if (res.bindings) {
+    const file = path.join(paths.outputs.reports, 'binding-matrix.md');
+    writeFileSync(file, renderBindingMatrix(res.bindings, res.operations), 'utf8');
+    written.push(file);
+  }
+  if (res.reviewMarks?.length) {
+    const file = path.join(paths.outputs.reports, 'openapi-review.md');
+    writeFileSync(file, renderOpenApiReviewMarkdown(res.reviewMarks), 'utf8');
+    written.push(file);
+  }
+  if (res.deviceMatrix) {
+    const file = path.join(paths.outputs.reports, 'safety-matrix.md');
+    writeFileSync(file, res.deviceMatrix, 'utf8');
+    written.push(file);
+  }
+  return written;
+}
+
 export function inputsGate(paths: AidlcPaths): GateResult {
   const started = Date.now();
-  const { findings, bindings, operations } = validateInputs(paths);
-  if (bindings) {
-    mkdirSync(paths.outputs.reports, { recursive: true });
-    writeFileSync(
-      path.join(paths.outputs.reports, 'binding-matrix.md'),
-      renderBindingMatrix(bindings, operations),
-      'utf8',
-    );
-  }
-  const errors = findings.filter((f) => f.level === 'error');
-  const warnings = findings.filter((f) => f.level === 'warning');
+  const res = validateInputs(paths);
+  writeValidationReports(paths, res);
+  const errors = res.findings.filter((f) => f.level === 'error');
+  const warnings = res.findings.filter((f) => f.level === 'warning');
   return {
     gate: 'inputs',
     status: errors.length ? 'fail' : 'pass',
@@ -554,19 +509,16 @@ async function main(): Promise<number> {
   const root = findRepoRoot();
   const paths = resolvePaths(root);
   await enforceSandbox(loadConfig(paths.config), 'aidlc:validate-inputs', 'tool');
-  const { findings, bindings, operations } = validateInputs(paths);
-  for (const f of findings)
+  const res = validateInputs(paths);
+  for (const f of res.findings)
     (f.level === 'error' ? log.warn : log.info)(
       `${f.level.toUpperCase()} ${f.where}: ${f.message}`,
     );
-  if (bindings) {
-    mkdirSync(paths.outputs.reports, { recursive: true });
-    const file = path.join(paths.outputs.reports, 'binding-matrix.md');
-    writeFileSync(file, renderBindingMatrix(bindings, operations), 'utf8');
-    log.info(`Binding matrix: ${rel(root, file)}`);
+  for (const file of writeValidationReports(paths, res)) {
+    log.info(`Report: ${rel(root, file)}`);
   }
-  const errors = findings.filter((f) => f.level === 'error').length;
-  log.info(`${errors} error(s), ${findings.length - errors} warning(s)`);
+  const errors = res.findings.filter((f) => f.level === 'error').length;
+  log.info(`${errors} error(s), ${res.findings.length - errors} warning(s)`);
   return errors ? 1 : 0;
 }
 

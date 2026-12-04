@@ -49,6 +49,7 @@
     "gate": "npm run aidlc:sandbox-check && npm run format:check && npm run typecheck && npm run lint && npm test && npm run tools:test && npm run secret-scan && npm run build",
     "aidlc:init-check": "tsx .ai-dlc/tools/orchestrator.ts --mode validate-env",
     "aidlc:sandbox-check": "tsx .ai-dlc/tools/sandbox-check.ts",
+    "aidlc:check-openapi": "tsx .ai-dlc/tools/check-openapi.ts",
     "aidlc:validate-inputs": "tsx .ai-dlc/tools/validate-inputs.ts",
     "aidlc:parse-excel": "tsx .ai-dlc/tools/excel-to-test-ast.ts",
     "aidlc:guard": "tsx .ai-dlc/tools/boundary-guard.ts",

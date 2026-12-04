@@ -1,0 +1,108 @@
+# 装置モデル定義（`.ai-dlc/inputs/device-model/device-model.yaml`）
+#
+# 画面状態（ui-bindings.yaml）とは独立した「装置側の状態機械・コマンド許容条件・安全制約（SAF-*）・エラー表・時間境界」。
+# Gate 0 (`npm run aidlc:validate-inputs`) が OpenAPI・ui-bindings.yaml・Excel サブシステムテストと 4 段階で機械突合し、
+# `.ai-dlc/outputs/reports/safety-matrix.md` を出力する。
+version: 1
+device: chamber-process-controller
+apiSpecs:
+  - device-control.openapi.yaml
+
+state:
+  values: [stopped, preparing, running, paused, stopping, fault]
+  source: { call: getDashboardSummary, path: $.runState, poll: 2s }
+  staleAfter: 5s
+
+transitions:
+  - { from: [stopped, paused], to: preparing, by: startRun }
+  - { from: preparing, to: running, by: 'event:ready' }
+  - { from: running, to: paused, by: pauseRun }
+  - { from: [running, paused], to: stopping, by: stopRun }
+  - { from: stopping, to: stopped, by: 'event:stopped' }
+  - { from: '*', to: stopping, by: emergencyStop }
+  - { from: '*', to: fault, by: 'event:fault' }
+  - { from: fault, to: stopped, by: resetAlarm }
+
+commands:
+  startRun:
+    allowedIn: [stopped, paused]
+    safety: [SAF-001, SAF-004, SAF-005]
+    expect: { state: [preparing, running], within: 10s }
+    requirements: [REQ-DASH-004]
+  pauseRun:
+    allowedIn: [running]
+    safety: [SAF-001, SAF-004, SAF-005]
+    expect: { state: [paused], within: 5s }
+    requirements: [REQ-DASH-005]
+  stopRun:
+    allowedIn: [running, paused]
+    confirm: required
+    safety: [SAF-002, SAF-004, SAF-005]
+    expect: { state: [stopping, stopped], within: 20s }
+    requirements: [REQ-DASH-006]
+  emergencyStop:
+    allowedIn: any
+    priority: emergency
+    safety: [SAF-003]
+    expect: { state: [stopping, fault, stopped], within: 2s }
+    requirements: [REQ-DASH-010]
+  resetAlarm:
+    allowedIn: [fault]
+    safety: [SAF-001, SAF-004, SAF-005]
+    expect: { state: [stopped], within: 5s }
+    requirements: [REQ-DASH-007]
+  updateSetpoint:
+    allowedIn: [stopped, running, paused]
+    safety: [SAF-001, SAF-004, SAF-005, SAF-006]
+    requirements: [REQ-DASH-008]
+
+safety:
+  SAF-001:
+    kind: interlock
+    statement: 安全インターロック作動中（interlockLocked == true）は非常停止と通常停止を除く操作を無効化し、装置が 409 INTERLOCK_LOCKED を返した場合は警告を表示する
+    requirements: [REQ-DASH-003]
+  SAF-002:
+    kind: confirm
+    statement: 運転停止（stopRun）は確認モーダルで「停止を実行」を押したときのみ送信し、「キャンセル」押下時は一切送信しない
+    requirements: [REQ-DASH-006]
+  SAF-003:
+    kind: emergency
+    statement: 非常停止（emergencyStop）は画面状態・装置状態・通信途絶・他コマンド送信中を問わず常時有効とし、確認なしで即座に送信する
+    requirements: [REQ-DASH-010]
+  SAF-004:
+    kind: stale
+    statement: 状態ポーリングが 5 秒以上成功しない場合（device.stale）は通信途絶バナーを表示し、非常停止以外の全操作を無効化する
+    requirements: [REQ-DASH-002]
+  SAF-005:
+    kind: lockout
+    statement: 通常コマンド送信中（state == 'sending'）は非常停止以外のコマンドボタンを無効化し、二重送信を防止する
+    requirements: [REQ-DASH-N02]
+  SAF-006:
+    kind: limit
+    statement: 目標温度は 20〜200 ℃ の範囲のみ送信を許可し、範囲外はクライアント検証で送信を阻止してエラーメッセージを表示する
+    requirements: [REQ-DASH-008]
+
+errors:
+  validation:
+    http: [400]
+    codes: [VALIDATION_FAILED]
+    message: 目標温度は20〜200℃の範囲で入力してください
+  interlock:
+    http: [409]
+    codes: [INTERLOCK_LOCKED]
+    message: インターロック作動中のため操作できません
+  state-conflict:
+    http: [409]
+    codes: [STATE_CONFLICT]
+    message: 現在の装置状態ではこの操作を受け付けられません
+  busy:
+    http: [503]
+    codes: [DEVICE_BUSY]
+    message: 装置がビジー状態のため操作を受け付けられません
+  default:
+    message: コマンドの実行に失敗しました
+
+timing:
+  requestTimeout: 5s
+  commandAck: 2s
+  statusPoll: 2s

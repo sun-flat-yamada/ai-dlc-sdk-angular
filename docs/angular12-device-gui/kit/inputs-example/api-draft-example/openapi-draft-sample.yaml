@@ -1,0 +1,66 @@
+# OpenAPI たたき台サンプル（`x-draft-source` と `x-review` 付き）
+#
+# `aidlc:check-openapi` を実行すると、`x-review` の 2 件がエラーとして検出され、
+# 安全に関わる項目（safety: true）を先頭に並べた `openapi-review.md` が生成される。
+openapi: 3.1.1
+info:
+  title: Chamber Process Controller API (Draft)
+  version: 0.1.0-draft
+servers:
+  - url: /api/v1
+paths:
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      x-draft-source: 'sources/command-list.md #1'
+      responses:
+        '200':
+          description: Current device summary
+          x-review:
+            question: 'runState の列挙値に preparing / stopping は含まれるか'
+            options: ['4状態のみ (stopped/running/paused/fault)', '6状態 (+preparing/stopping)']
+            safety: true
+            owner: 'ファームウェア担当'
+  /device/commands/emergency-stop:
+    post:
+      operationId: emergencyStop
+      x-draft-source: 'sources/command-list.md #3'
+      responses:
+        '202':
+          description: Emergency stop accepted
+      x-review:
+        question: '非常停止が 503 DEVICE_BUSY を返すケースはあるか、常に 202 で即時受理されるか'
+        options: ['常時 202', '202 または 503']
+        safety: true
+        owner: '安全責任者・ファームウェア担当'
+  /device/setpoints:
+    put:
+      operationId: updateSetpoint
+      x-draft-source: 'sources/command-list.md #4'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetTempC]
+              properties:
+                targetTempC:
+                  type: number
+                  x-review:
+                    question: 'targetTempC の許容最小値・最大値・刻み幅はいくつか'
+                    safety: false
+                    owner: 'プロセス技術担当'
+      responses:
+        '200':
+          description: Updated summary
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string }
+                  message: { type: string }
