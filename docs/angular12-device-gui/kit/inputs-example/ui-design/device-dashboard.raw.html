@@ -1,0 +1,75 @@
+<!--
+  Designer-supplied raw HTML mock BEFORE adding data-ui-id attributes.
+  Compare with device-dashboard.html to see how stable IDs are added without altering layout or classes.
+-->
+<link rel="stylesheet" href="device-dashboard.css" />
+<section class="dash">
+  <header class="dash__header">
+    <h1 class="dash__title">装置制御ダッシュボード</h1>
+    <div class="dash__status-cluster">
+      <span class="led led--running" aria-hidden="true"></span>
+      <span class="badge badge--running">運転中</span>
+      <span class="interlock interlock--ok">インターロック: 正常</span>
+    </div>
+  </header>
+
+  <div class="dash__loading">読込中…</div>
+
+  <div class="dash__error-box">
+    <p>装置状態の取得に失敗しました</p>
+    <button type="button" class="btn">再試行</button>
+  </div>
+
+  <div class="dash__grid">
+    <section class="card">
+      <h2 class="card__title">テレメトリ監視</h2>
+      <dl class="metrics">
+        <div class="metrics__item">
+          <dt>チャンバー温度</dt>
+          <dd>85.4 ℃</dd>
+        </div>
+        <div class="metrics__item">
+          <dt>チャンバー圧力</dt>
+          <dd>101.3 kPa</dd>
+        </div>
+      </dl>
+      <ul class="alarm-list">
+        <li class="alarm-list__item">ALM-102: 冷却水流量低下</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2 class="card__title">運転アクション制御</h2>
+      <div class="action-buttons">
+        <button type="button" class="btn btn--primary">運転開始</button>
+        <button type="button" class="btn">一時停止</button>
+        <button type="button" class="btn btn--danger">停止</button>
+        <button type="button" class="btn btn--warning">アラームリセット</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card__title">目標温度設定</h2>
+      <form class="setpoint-form">
+        <label class="setpoint-form__row">
+          <span>目標温度 (20〜200 ℃)</span>
+          <input type="number" inputmode="decimal" class="field" value="80" />
+        </label>
+        <p class="field-error">目標温度は20〜200℃の範囲で入力してください</p>
+        <button type="button" class="btn btn--primary">目標温度を適用</button>
+      </form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <p class="modal__text">装置の運転を停止しますか？</p>
+      <div class="modal__actions">
+        <button type="button" class="btn">キャンセル</button>
+        <button type="button" class="btn btn--danger">停止を実行</button>
+      </div>
+    </div>
+  </div>
+
+  <p class="message message--success" role="status">運転を開始しました</p>
+</section>

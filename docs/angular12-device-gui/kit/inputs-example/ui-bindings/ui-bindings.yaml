@@ -1,0 +1,219 @@
+# yaml-language-server: $schema=../../../../../.ai-dlc/config/schemas/ui-bindings.schema.json
+#
+# Complete UI <-> REST API <-> Screen State contract for the Device Control Dashboard.
+# Note: When copied into `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml`, change `$schema` path to:
+#   ../../config/schemas/ui-bindings.schema.json
+version: 1
+apiSpecs:
+  - device-control.openapi.yaml
+
+screens:
+  device-dashboard:
+    title: 装置制御ダッシュボード
+    route: /dashboard
+    requirements:
+      - REQ-DASH-001
+      - REQ-DASH-002
+      - REQ-DASH-003
+      - REQ-DASH-004
+      - REQ-DASH-005
+      - REQ-DASH-006
+      - REQ-DASH-007
+      - REQ-DASH-008
+      - REQ-DASH-009
+    design: device-dashboard.html
+    states:
+      - loading
+      - idle
+      - confirming-stop
+      - executing
+      - saving-setpoint
+      - error
+    initial: loading
+    onEnter:
+      call: getDashboardSummary
+      success: { transition: idle }
+      errors:
+        busy: { transition: error, show: message.loadFailed }
+        default: { transition: error, show: message.loadFailed }
+    static:
+      - dashboard-page
+      - dashboard-title
+      - telemetry-panel
+      - control-panel
+      - setpoint-panel
+    elements:
+      loading-indicator:
+        kind: text
+        visibleWhen: "state == 'loading'"
+
+      load-error-panel:
+        kind: container
+        visibleWhen: "state == 'error'"
+
+      retry-load-button:
+        kind: button
+        enabledWhen: "state == 'error'"
+        on:
+          press:
+            call: getDashboardSummary
+            transition: loading
+            success: { transition: idle }
+            errors:
+              busy: { transition: error, show: message.loadFailed }
+              default: { transition: error, show: message.loadFailed }
+
+      run-state-led:
+        kind: indicator
+        source: { call: getDashboardSummary, poll: 2s, path: $.runState }
+        map:
+          stopped: led--stopped
+          running: led--running
+          paused: led--paused
+          fault: led--fault
+
+      run-state-badge:
+        kind: text
+        source: { call: getDashboardSummary, poll: 2s, path: $.runState }
+        map:
+          stopped: 停止中
+          running: 運転中
+          paused: 一時停止中
+          fault: 異常停止
+
+      interlock-label:
+        kind: text
+        source: { call: getDashboardSummary, poll: 2s, path: $.interlockLocked }
+        map:
+          'false': 'インターロック: 正常'
+          'true': 'インターロック: 作動中（操作ロック）'
+
+      chamber-temp-value:
+        kind: text
+        description: Formats chamberTempC with one decimal place and unit ("85.4 ℃")
+        source: { call: getDashboardSummary, poll: 2s, path: $.chamberTempC }
+
+      chamber-pressure-value:
+        kind: text
+        description: Formats pressureKpa with one decimal place and unit ("101.3 kPa")
+        source: { call: getDashboardSummary, poll: 2s, path: $.pressureKpa }
+
+      active-alarm-list:
+        kind: list
+        description: 'Renders each item as "<code>: <message>"; hidden or empty placeholder when activeAlarms is []'
+        source: { call: getDashboardSummary, poll: 2s, path: $.activeAlarms }
+
+      start-button:
+        kind: button
+        enabledWhen: "state == 'idle' && device.isOperable && !response.interlockLocked && (response.runState == 'stopped' || response.runState == 'paused')"
+        on:
+          press:
+            call: executeDeviceAction
+            request:
+              action: "'start'"
+            transition: executing
+            success: { transition: idle, show: message.started, feedback: accept }
+            errors:
+              busy: { transition: idle, show: message.deviceBusy, feedback: error }
+              default: { transition: idle, show: message.actionFailed, feedback: error }
+
+      pause-button:
+        kind: button
+        enabledWhen: "state == 'idle' && device.isOperable && !response.interlockLocked && response.runState == 'running'"
+        on:
+          press:
+            call: executeDeviceAction
+            request:
+              action: "'pause'"
+            transition: executing
+            success: { transition: idle, show: message.paused, feedback: accept }
+            errors:
+              busy: { transition: idle, show: message.deviceBusy, feedback: error }
+              default: { transition: idle, show: message.actionFailed, feedback: error }
+
+      stop-button:
+        kind: button
+        enabledWhen: "state == 'idle' && device.isOperable && (response.runState == 'running' || response.runState == 'paused')"
+        on:
+          press:
+            transition: confirming-stop
+
+      stop-confirm-dialog:
+        kind: container
+        visibleWhen: "state == 'confirming-stop'"
+
+      cancel-stop-button:
+        kind: button
+        enabledWhen: "state == 'confirming-stop'"
+        on:
+          press:
+            transition: idle
+
+      confirm-stop-button:
+        kind: button
+        enabledWhen: "state == 'confirming-stop'"
+        on:
+          press:
+            call: executeDeviceAction
+            request:
+              action: "'stop'"
+            transition: executing
+            success: { transition: idle, show: message.stopped, feedback: accept }
+            errors:
+              busy: { transition: idle, show: message.deviceBusy, feedback: error }
+              default: { transition: idle, show: message.actionFailed, feedback: error }
+
+      reset-alarm-button:
+        kind: button
+        enabledWhen: "state == 'idle' && device.isOperable && !response.interlockLocked && response.runState == 'fault'"
+        on:
+          press:
+            call: executeDeviceAction
+            request:
+              action: "'resetAlarm'"
+            transition: executing
+            success: { transition: idle, show: message.alarmReset, feedback: accept }
+            errors:
+              busy: { transition: idle, show: message.deviceBusy, feedback: error }
+              default: { transition: idle, show: message.actionFailed, feedback: error }
+
+      target-temp-input:
+        kind: input
+        bind: body.targetTempC
+        validate:
+          - required
+          - range:20-200
+        enabledWhen: "state == 'idle' && device.isOperable && !response.interlockLocked"
+
+      target-temp-error:
+        kind: text
+        description: Shows client range validation error or fieldErrors.targetTempC from HTTP 400
+        visibleWhen: 'form.targetTempC.invalid || response.fieldErrors.targetTempC'
+
+      apply-setpoint-button:
+        kind: button
+        enabledWhen: "state == 'idle' && form.valid && device.isOperable && !response.interlockLocked"
+        on:
+          press:
+            call: updateSetpoint
+            request:
+              targetTempC: form.targetTempC
+            transition: saving-setpoint
+            success: { transition: idle, show: message.setpointSaved, feedback: accept }
+            errors:
+              validation: { transition: idle, show: fieldErrors, feedback: error }
+              busy: { transition: idle, show: message.deviceBusy, feedback: error }
+              default: { transition: idle, show: message.setpointFailed, feedback: error }
+
+      status-message:
+        kind: text
+        description: >-
+          message.started = "運転を開始しました" (message--success),
+          message.paused = "運転を一時停止しました" (message--success),
+          message.stopped = "運転を停止しました" (message--success),
+          message.alarmReset = "アラームをリセットしました" (message--success),
+          message.setpointSaved = "目標温度を適用しました" (message--success),
+          message.deviceBusy = "装置がビジー状態のため操作を受け付けられません" (message--warning),
+          message.loadFailed = "装置状態の取得に失敗しました" (message--error),
+          message.actionFailed = "コマンドの実行に失敗しました" (message--error),
+          message.setpointFailed = "目標温度の適用に失敗しました" (message--error)

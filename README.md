@@ -149,6 +149,7 @@ docs/            sandbox, pr-auto-merge, architecture, input format, adoption gu
 - [Architecture](docs/architecture.md) — loop, gates, telemetry, safety model
 - [Input format](docs/input-format.md) — why and how to bind HTML/CSS to the REST API (`ui-bindings.yaml`, Excel notation)
 - [Adoption guide](docs/adoption-guide.md) — install into an existing repository, tune the boundary policy, run a pilot
+- [Angular 12 device-control GUI guide & kit](docs/angular12-device-gui/README.md) — end-to-end brownfield workflow, human inputs, skills, prompts and templates for Angular 12 dashboard GUIs (Japanese)
 - [Original specification](specs/2026-11-18_scaffolding-ai-dlc-sdk-angular/spec.md) (Japanese)
 
 ## Status

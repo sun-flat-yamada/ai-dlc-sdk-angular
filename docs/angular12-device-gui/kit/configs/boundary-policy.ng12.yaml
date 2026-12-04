@@ -1,0 +1,82 @@
+# Boundary policy for an existing Angular 12 (NgModule) device-control GUI repository.
+# Copy to `.ai-dlc/config/boundary-policy.yaml` and adjust feature paths per development item.
+# Precedence (most restrictive wins):
+#   immutable > ignored > extensible > deletable > rebuildable
+version: 1
+
+unclassified: deny
+removeReferencesToDeleted: true
+
+zones:
+  immutable:
+    description: Reuse by import only; never edit, add, rename or delete files here.
+    paths:
+      # Shared infrastructure, HTTP wrapper, interceptors, UI components, styles
+      - src/app/core/**
+      - src/app/shared/**
+      - src/styles/**
+      - src/styles.scss
+      - src/styles.css
+      - src/main.ts
+      - src/polyfills.ts
+      - src/test.ts
+      - src/index.html
+      # Root AppModule stays immutable when new screens use lazy-loaded NgModules (loadChildren)
+      - src/app/app.module.ts
+      - src/app/app.component.ts
+      - src/app/app.component.html
+      - src/app/app.component.scss
+      - src/app/app.component.spec.ts
+      # Build, test, lint and dependency manifests
+      - angular.json
+      - karma.conf.js
+      - tsconfig*.json
+      - package.json
+      - package-lock.json
+      - .eslintrc.json
+      # Harness, inputs, references, skills and sandbox
+      - .ai-dlc/config/**
+      - .ai-dlc/inputs/**
+      - .ai-dlc/tools/**
+      - .ai-dlc/references/**
+      - .github/**
+      - .claude/**
+      - .kiro/**
+      - .devcontainer/**
+      - scripts/**
+      - AGENTS.md
+      - CLAUDE.md
+
+  extensible:
+    description: Append only (insert new lazy route BEFORE wildcard '**'; append nav menu item).
+    paths:
+      - src/app/app-routing.module.ts
+      - src/app/layout/nav-items.ts
+      - src/environments/**
+
+  rebuildable:
+    description: Freely create/implement feature NgModule, component, state, API service and unit tests.
+    paths:
+      - src/app/features/device-dashboard/**
+      - src/app/api/device-control/**
+      - src/app/layout/nav-items.spec.ts
+      - .ai-dlc/outputs/**
+
+  deletable:
+    description: Legacy placeholder modules explicitly approved for replacement.
+    paths:
+      - src/app/features/legacy-dashboard/**
+
+  ignored:
+    description: Out of scope; excluded from prompts and untouched.
+    paths:
+      - dist/**
+      - coverage/**
+      - node_modules/**
+      - .angular/**
+      - src/assets/**
+      - e2e/**
+      - graphify-out/**
+      - aidlc/**
+      - docs/**
+      - specs/**

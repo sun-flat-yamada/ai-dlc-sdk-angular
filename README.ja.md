@@ -148,6 +148,7 @@ docs/            sandbox、pr-auto-merge、architecture、input format、adoptio
 - [アーキテクチャ](docs/architecture.md) — ループ、ゲート、テレメトリ、安全モデル
 - [インプット形式](docs/input-format.md) — HTML/CSS と REST API を結び付ける理由と方法（`ui-bindings.yaml`、Excel の記法）
 - [導入ガイド](docs/adoption-guide.md) — 既存リポジトリへの導入、境界ポリシーの調整、パイロット実行
+- [Angular 12 装置制御 GUI 開発ガイド＆実戦キット](docs/angular12-device-gui/README.md) — 既存 Angular 12 コードベースからのダッシュボード＋REST API 実装手順、インプット仕様、Skills、プロンプト集、雛形一式（日本語）
 - [元の仕様](specs/2026-11-18_scaffolding-ai-dlc-sdk-angular/spec.md)（日本語）
 
 ## 状況
