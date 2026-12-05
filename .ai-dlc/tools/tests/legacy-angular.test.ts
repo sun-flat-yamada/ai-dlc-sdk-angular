@@ -17,9 +17,14 @@ import {
   parseLintErrors,
 } from '../lib/output-parsers.js';
 import { harnessCommand, projectNodeActive } from '../lib/toolchain.js';
-import { buildImplementPrompt, toolchainSection } from '../lib/prompts.js';
+import {
+  buildImplementPrompt,
+  resolveReverseDocTemplatesDir,
+  toolchainSection,
+} from '../lib/prompts.js';
 import { loadBoundaryPolicy } from '../lib/boundary.js';
 import { gateCommand } from '../gate-runner.js';
+import { resolveServeCommand } from '../playwright.subsystem.config.js';
 import {
   HARNESS_DEV_DEPENDENCIES,
   configureGates,
@@ -383,5 +388,50 @@ describe('installing into an older Angular workspace', () => {
     expect(prompt).toContain('ng12-02-dashboard-action-impl');
     expect(prompt).toContain('device-model.yaml');
     expect(prompt).toContain('safety-matrix.md');
+  });
+
+  it('rejects path traversal in config.skills, resolves reverseDoc templates fallback, and resolves Gate 4 serve command (issues #62, #64)', () => {
+    const baseYaml = `version: 1
+project: { name: t, angularProject: t }
+loop: { maxIterations: 1 }
+copilot: { command: copilot, args: [], promptTemplate: "" }
+gates:
+  build: { command: [echo, ok] }
+  lint: { command: [echo, ok] }
+  unit: { command: [echo, ok] }
+  subsystem: { command: [echo, ok], reportFile: r.json }
+qcd: { humanHourlyRate: 1, aiCreditUnitCost: 1 }
+`;
+    expect(() => parseConfig(`${baseYaml}skills:\n  implement: ../outside\n`)).toThrow();
+    expect(() => parseConfig(`${baseYaml}skills:\n  implement: nested/skill\n`)).toThrow();
+    expect(() => parseConfig(`${baseYaml}skills:\n  implement: a..b\n`)).toThrow();
+
+    const repo = tempRepo();
+    cleanup = repo.cleanup;
+    const paths = resolvePaths(repo.dir);
+    const ng12Config = parseConfig(
+      readFileSync(
+        path.join(REPO_ROOT, 'docs/angular12-device-gui/kit/configs/aidlc.config.ng12.yaml'),
+        'utf8',
+      ),
+    );
+    // Falls back to default 05-reverse-spec-doc/templates when custom skill has no templates dir
+    expect(resolveReverseDocTemplatesDir(paths, ng12Config)).toBe(
+      path.join(paths.skills, '05-reverse-spec-doc', 'templates'),
+    );
+    write(repo.dir, '.github/skills/ng12-05-reverse-spec-doc/templates/01.md', '# Custom\n');
+    expect(resolveReverseDocTemplatesDir(paths, ng12Config)).toBe(
+      path.join(paths.skills, 'ng12-05-reverse-spec-doc', 'templates'),
+    );
+
+    // Gate 4 serve command resolution: explicit env > dual-node-ng.sh > npx ng serve
+    expect(resolveServeCommand(repo.dir, 4310, {})).toBe('npx ng serve --port 4310');
+    write(repo.dir, 'scripts/dual-node-ng.sh', '#!/usr/bin/env bash\n');
+    expect(resolveServeCommand(repo.dir, 4310, {})).toBe(
+      'bash scripts/dual-node-ng.sh serve --port 4310',
+    );
+    expect(
+      resolveServeCommand(repo.dir, 4310, { AIDLC_SERVE_COMMAND: 'npm run start -- --port 4310' }),
+    ).toBe('npm run start -- --port 4310');
   });
 });

@@ -29,6 +29,7 @@ import {
   type OpenApiDoc,
   type OperationInfo,
   checkOpenApiDraft,
+  enumOf,
   findOperationForRequest,
   loadOperationsFromDoc,
   schemaAtPath,
@@ -162,7 +163,8 @@ export function gateStates(gate: string): Set<string> | null {
   if (conjuncts.length > 1) {
     const sets = conjuncts.map(gateStates).filter((st): st is Set<string> => st !== null);
     if (sets.length === 0) return null;
-    return new Set([...sets[0]!].filter((x) => sets.every((st) => st.has(x))));
+    const inter = new Set([...sets[0]!].filter((x) => sets.every((st) => st.has(x))));
+    return inter.size > 0 ? inter : null;
   }
   const eq = STATE_EQ_RE.exec(e);
   if (eq) return new Set([(eq[2] ?? eq[4])!]);
@@ -598,24 +600,27 @@ export function validateDeviceModel(input: {
             `${relModel}#state.source.path`,
             `${model.stateSource.path} is not in the ${srcOp.operationId} response schema`,
           );
-        } else if (targetSchema && Array.isArray(targetSchema.enum) && targetSchema.enum.length) {
-          const openApiStates = new Set(
-            targetSchema.enum.filter((v): v is string => typeof v === 'string'),
-          );
-          const modelStateSet = new Set(model.states);
-          const missingInOpenApi = model.states.filter((s) => !openApiStates.has(s));
-          const missingInModel = [...openApiStates].filter((s) => !modelStateSet.has(s));
-          if (missingInOpenApi.length > 0) {
-            err(
-              `${relModel}#state.values`,
-              `states [${missingInOpenApi.join(', ')}] are not declared in ${srcOp.operationId} (${model.stateSource.path}) OpenAPI enum`,
+        } else if (targetSchema) {
+          const targetEnum = enumOf(docsByOp.get(srcOp.operationId), targetSchema);
+          if (targetEnum && targetEnum.length) {
+            const openApiStates = new Set(
+              targetEnum.filter((v): v is string => typeof v === 'string'),
             );
-          }
-          if (missingInModel.length > 0) {
-            err(
-              `${relModel}#state.values`,
-              `OpenAPI enum at ${srcOp.operationId} (${model.stateSource.path}) declares states [${missingInModel.join(', ')}] missing from device-model.yaml`,
-            );
+            const modelStateSet = new Set(model.states);
+            const missingInOpenApi = model.states.filter((s) => !openApiStates.has(s));
+            const missingInModel = [...openApiStates].filter((s) => !modelStateSet.has(s));
+            if (missingInOpenApi.length > 0) {
+              err(
+                `${relModel}#state.values`,
+                `states [${missingInOpenApi.join(', ')}] are not declared in ${srcOp.operationId} (${model.stateSource.path}) OpenAPI enum`,
+              );
+            }
+            if (missingInModel.length > 0) {
+              err(
+                `${relModel}#state.values`,
+                `OpenAPI enum at ${srcOp.operationId} (${model.stateSource.path}) declares states [${missingInModel.join(', ')}] missing from device-model.yaml`,
+              );
+            }
           }
         }
       }
@@ -858,6 +863,12 @@ export function validateDeviceModel(input: {
                       err(
                         whereScreen(`.elements.${otherId}.on.${otherEv}.confirms`),
                         `confirms: ${elId} must be bound on on.press, not on.${otherEv}`,
+                      );
+                    }
+                    if (otherAct.call) {
+                      err(
+                        whereScreen(`.elements.${otherId}.on.${otherEv}.call`),
+                        `confirm button "${otherId}" (confirms: ${elId}) must not also call an API operation`,
                       );
                     }
                   }

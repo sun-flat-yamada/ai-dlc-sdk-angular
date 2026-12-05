@@ -135,6 +135,29 @@ export function schemaAtPath(
   return current;
 }
 
+/** Collects enum values from a schema, following $ref and allOf / oneOf / anyOf safely. */
+export function enumOf(
+  doc: unknown,
+  schema: JsonSchema | undefined,
+  seen = new Set<JsonSchema>(),
+): unknown[] | undefined {
+  const s = resolveRef(doc, schema);
+  if (!s || seen.has(s)) return undefined;
+  seen.add(s);
+  const values: unknown[] = [];
+  const add = (v: unknown) => {
+    if (!values.includes(v)) values.push(v);
+  };
+  if (Array.isArray(s.enum)) {
+    for (const v of s.enum) add(v);
+  }
+  for (const part of [...(s.allOf ?? []), ...(s.oneOf ?? []), ...(s.anyOf ?? [])]) {
+    const nested = enumOf(doc, part, seen);
+    if (nested) for (const v of nested) add(v);
+  }
+  return values.length > 0 ? values : undefined;
+}
+
 /** Checks that `$.a.b` exists in the schema. Returns undefined when it cannot be decided. */
 export function schemaHasPath(
   doc: unknown,

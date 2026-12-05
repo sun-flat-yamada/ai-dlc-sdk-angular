@@ -662,4 +662,137 @@ screens:
       ]),
     );
   });
+
+  it('fails closed on contradictory gateStates, resolves allOf/anyOf OpenAPI enums, and rejects call on confirms (issue #63)', () => {
+    expect(gateStates("device.state == 'running' && device.state == 'idle'")).toBeNull();
+    expect(
+      gateStates("['running', 'paused'].includes(device.state) && device.state == 'idle'"),
+    ).toBeNull();
+
+    const tmp = tempRepo();
+    cleanup = tmp.cleanup;
+    const paths = resolvePaths(tmp.dir);
+    mkdirSync(paths.inputs.apiSpecs, { recursive: true });
+    mkdirSync(paths.inputs.deviceModel, { recursive: true });
+    mkdirSync(paths.inputs.uiDesign, { recursive: true });
+    mkdirSync(paths.inputs.uiBindings, { recursive: true });
+
+    writeFileSync(
+      path.join(paths.inputs.apiSpecs, 'dev.openapi.yaml'),
+      `openapi: 3.1.0
+info: { title: Dev, version: 1.0.0 }
+servers: [{ url: /api/v1 }]
+components:
+  schemas:
+    RunState:
+      type: string
+      enum: [stopped, running, fault]
+paths:
+  /status:
+    get:
+      operationId: getStatus
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runState:
+                    anyOf:
+                      - $ref: '#/components/schemas/RunState'
+                      - type: 'null'
+  /commands/stop:
+    post:
+      operationId: stopRun
+      responses:
+        '202': { description: accepted }
+`,
+      'utf8',
+    );
+    writeFileSync(
+      path.join(paths.inputs.deviceModel, 'device-model.yaml'),
+      `version: 1
+device: { name: TestDev }
+apiSpecs: [dev.openapi.yaml]
+state:
+  values: [stopped, running]
+  initial: stopped
+  source: { call: getStatus, path: $.runState, poll: 2s, staleAfter: 5s }
+  transitions:
+    - { from: running, to: stopped, by: stopRun }
+commands:
+  stopRun:
+    allowedIn: [running]
+    confirm: required
+    safety: [SAF-001]
+safety:
+  SAF-001:
+    kind: stale
+    description: Disable commands when telemetry is stale
+`,
+      'utf8',
+    );
+    writeFileSync(
+      path.join(paths.inputs.uiDesign, 'dash.html'),
+      `<div data-ui-id="root"><button data-ui-id="stop-btn"></button><div data-ui-id="dlg"><button data-ui-id="ok-btn"></button><button data-ui-id="cancel-btn"></button></div></div>`,
+      'utf8',
+    );
+    writeFileSync(
+      path.join(paths.inputs.uiBindings, 'ui-bindings.yaml'),
+      `version: 1
+apiSpecs: [dev.openapi.yaml]
+screens:
+  dash:
+    title: Dash
+    route: /dash
+    design: dash.html
+    states: [ready, sending]
+    initial: ready
+    static: [root]
+    elements:
+      stop-btn:
+        kind: button
+        enabledWhen: "!device.stale && device.state == 'running' && state == 'ready'"
+        on:
+          press:
+            confirm: { dialog: dlg, message: "Stop?" }
+            call: stopRun
+            transition: sending
+            errors: { default: { transition: ready } }
+      dlg:
+        kind: container
+      ok-btn:
+        kind: button
+        enabledWhen: "!device.stale && device.state == 'running' && state == 'ready'"
+        on:
+          press:
+            confirms: stop-btn
+            call: stopRun
+      cancel-btn:
+        kind: button
+        on:
+          press: { cancels: stop-btn }
+`,
+      'utf8',
+    );
+
+    const out = validateDeviceModel({
+      modelFile: path.join(paths.inputs.deviceModel, 'device-model.yaml'),
+      paths,
+      bindings: validateInputs(paths).bindings,
+    });
+    const errs = out.findings.filter((f) => f.level === 'error').map((f) => f.message);
+    expect(errs).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(
+          /OpenAPI enum.*declares states \[fault\] missing from device-model\.yaml/,
+        ),
+        expect.stringMatching(
+          /confirm button "ok-btn" \(confirms: stop-btn\) must not also call an API operation/,
+        ),
+      ]),
+    );
+  });
 });
