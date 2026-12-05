@@ -27,8 +27,8 @@
 | **[awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows)** | ・`/aidlc` オーケストレーターによる段階進行と承認ゲート<br/>・`aidlc/spaces/<space>/memory/`（`project.md`, `phases/construction.md`）による Angular 12 恒久ルールの自動注入<br/>・`aidlc-knowledge`（DocumentKB）による既存仕様書・ハードウェア制約書の索引化<br/>・Stage 2.1 `reverse-engineering`（小〜中規模コードベースの CodeKB 9 文書生成）<br/>・Stage 3.5 `code-generation` の **Plan Approval Guard**（計画承認前のコード書込ブロック） | ・大規模・無仕様レガシーに対する素の Stage 2.1 単独実行（自己申告でファイル数え漏れが起きうるため、`graphify` 検算または `reverse-spec-flow` と必ず組み合わせる） |
 | **[aws-samples/sample-reverse-spec-flow](https://github.com/aws-samples/sample-reverse-spec-flow)** | ・既存 Angular 12 アプリの仕様書が存在しない／肥大化している場合の初回徹底逆解析（`./init.sh <src> <name> maintenance --playbook angular-typescript`）<br/>・`angular-typescript` Playbook の **2経路列挙突合（`ep-diff` / `bnd-diff`）** による画面・動的モーダル・REST 呼び出しの 100% 洗い出し<br/>・生成された `specs/source-index.md`（ソース→仕様の逆引き）と `observed-anomalies.md`（既存バグ・デッドコード記録） | ・画面追加ごとの毎回実行（初回または大規模改修前のみで十分）<br/>・Angular 12 を維持する保守開発における `rebuild` 目的（`specs/rebuild/` 技術中立層）のフル生成（`maintenance` 目的を選択して工数を最適化する） |
 | **[Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify)** | ・`GRAPHIFY_BACKEND=none graphify extract src --code-only` による決定論的 TypeScript AST グラフ生成とファイル分母検算<br/>・**`graphify-mcp`** サーバー常駐による開発中の高速探索（`query_graph`, `get_neighbors`, `shortest_path`, `god_nodes`）<br/>・`graphify affected "<Symbol>"` による共通 Service / Model 利用箇所の影響範囲（Blast Radius）特定<br/>・コード変更後の `graphify update .`（LLM コスト 0 の差分更新） | ・**Angular `.html` テンプレートや OpenAPI `.yaml` の網羅確認に Graphify を使うこと**（後述 §2.3 の通り、Graphify の `--code-only` は `.html` と OpenAPI YAML をノード化しないため、そこは `angular-typescript` Playbook と `validate-inputs.ts` が担う） |
-| **[Angular CLI MCP (`angular.dev/ai/mcp`)](https://angular.dev/ai/mcp)** | ・`npx -y @angular/cli mcp --read-only` での起動<br/>・**`list_projects`**: `angular.json`（v1 スキーマ）からプロジェクト名・`sourceRoot`・`prefix`（例: `app`）・Architect ターゲット構成を正確に取得<br/>・**`search_documentation`**（条件付き）: RxJS 連携や `HttpClient` 等の基本概念確認（※必ず Angular 12 互換性フィルタを通す） | ・**`get_best_practices` / `onpush_zoneless_migration` / `ai_tutor` の適用禁止**: Angular 20〜22 の Standalone / Signals / `@if` / `inject()` を指示し Angular 12 を破壊するため<br/>・**MCP 経由の `run_target` / `devserver_start` 禁止**: MCP プロセス（Node 22+）上で Angular 12 CLI を叩くと OpenSSL 3 エラーで落ちるため、ビルド・テストは必ず Dual-Node ラッパー経由で実行する |
-| **`ai-dlc-sdk-angular` ハーネス機構** | ・`ui-bindings.yaml` JSON Schema による UI ⇄ API ⇄ 状態契約<br/>・`aidlc:parse-excel` による QA Excel テスト仕様の構造化＋SHA-256 保護<br/>・`aidlc:validate-inputs`（Gate 0）による実装前の 5 種インプット完全突合<br/>・`aidlc:guard`（Gate 1）による 5 ゾーン境界検査と自動 Revert<br/>・`subsystem-kit.ts` + Gate 4（AST 検査＋Playwright＋6 種ミューテーション検証） | ・Angular 22 専用の標準 Skills（`02-angular-panel-impl` 等）の無改造流用 → **本キット同梱の Angular 12 専用 Skills（`ng12-00`〜`ng12-05`）へ置き換える** |
+| **[Angular CLI MCP (`angular.dev/ai/mcp`)](https://angular.dev/ai/mcp)** | ・`NG_DISABLE_VERSION_CHECK=true npx -y @angular/cli@22.2.7 mcp --read-only --local-only` での起動<br/>・**`list_projects`**: `angular.json`（v1 スキーマ）からプロジェクト名・`sourceRoot`・`prefix`（例: `app`）・Architect ターゲット構成を正確に取得<br/>・**`search_documentation`**（`--local-only` を外すオンライン環境のみ・条件付き）: RxJS 連携や `HttpClient` 等の基本概念確認（※必ず Angular 12 互換性フィルタを通す） | ・**`get_best_practices` / `onpush_zoneless_migration` / `ai_tutor` の適用禁止**: Angular 20〜22 の Standalone / Signals / `@if` / `inject()` を指示し Angular 12 を破壊するため<br/>・**MCP 経由の `run_target` / `devserver_start` 禁止**: MCP プロセス（Node 22+）上で Angular 12 CLI を叩くと OpenSSL 3 エラーで落ちるため、ビルド・テストは必ず Dual-Node ラッパー経由で実行する |
+| **`ai-dlc-sdk-angular` ハーネス機構** | ・`ui-bindings.yaml` JSON Schema による UI ⇄ API ⇄ 状態契約<br/>・`device-model.yaml` による 4 段階安全検査＋`safety-matrix.md` 自動生成<br/>・`aidlc:parse-excel` による QA Excel テスト仕様の構造化＋SHA-256 保護<br/>・`aidlc:validate-inputs`（Gate 0）による実装前の 6 種インプット完全突合<br/>・`aidlc:guard`（Gate 1）による 5 ゾーン境界検査と自動 Revert<br/>・`subsystem-kit.ts` + Gate 4（AST 検査＋Playwright＋6 種ミューテーション検証） | ・Angular 22 専用の標準 Skills（`02-angular-panel-impl` 等）の無改造流用 → **本キット同梱の Angular 12 専用 Skills（`ng12-00`〜`ng12-07`）を `aidlc.config.yaml` の `skills:` で指定する** |
 
 ---
 
@@ -39,12 +39,12 @@
 | Angular MCP ツール名 | Angular 12 での互換性 | 具体的な扱い方（`AGENTS.md` と MCP 設定で制御） |
 | --- | --- | --- |
 | `list_projects` | **◎ 完全利用可** | Angular 12 の `angular.json`（`version: 1`）を正しく読み取り、アプリ名、`root`、`sourceRoot`、セレクタ `prefix` を返す。初回調査で積極利用する |
-| `search_documentation` | **△ 参照可（要フィルタ）** | `angular.dev`（v22 系）を検索する。`HttpTestingController` や `ControlValueAccessor` の仕様確認には有用だが、`@if`・`signal()`・`input()`・` standalone`・`inject()`・`FormRecord` 等の v14+ 機能は **絶対に使わない** よう `AGENTS.md` で縛る |
+| `search_documentation` | **△ 参照可（`--local-only` 無効時のみ・要フィルタ）** | `angular.dev`（v22 系）へ外部通信して検索する（標準設定の `--local-only` 指定時は登録されない）。オンライン環境で有効化する場合も `@if`・`signal()`・`input()`・`standalone`・`inject()`・`FormRecord` 等の v14+ 機能は **絶対に使わない** よう `AGENTS.md` で縛る |
 | `get_best_practices` | **× 使用禁止（有害）** | 「`standalone: true` はデフォルトなので書くな」「`*ngIf` ではなく `@if` を使え」「Signal Forms を使え」という **Angular 22 専用のベストプラクティス文字列** を返し、AI のコンテキストを汚染してコンパイル不能コードを生むため呼び出しを禁止する |
 | `onpush_zoneless_migration` | **× 使用禁止** | Zoneless / Signal 移行用のため Angular 12 では非対応（`--read-only` フラグにより変更系ツール群と併せて抑止する） |
-| `devserver_start` / `stop` / `wait_for_build` / `run_target` | **× 直接実行非推奨** | `--read-only` 指定時は登録されない。ビルド・単体テスト・開発サーバー起動は Node 14/16 を使用する `dual-node-ng.sh`（または npm scripts）から実行する |
+| `devserver_start` / `stop` / `wait_for_build` / `run_target` | **× 直接実行非推奨** | `--read-only` 指定時は登録されない。ビルド・単体テスト・開発サーバー起動は Node 14 を使用する `dual-node-ng.sh`（またはサンドボックスの `PROJECT_NODE_VERSION`）から実行する |
 
-> **結論**: MCP 設定ファイル（`.vscode/mcp.json` / `.mcp.json` / `.kiro/settings/mcp.json`）では必ず `"args": ["-y", "@angular/cli", "mcp", "--read-only"]` を指定し、`AGENTS.md` に「`get_best_practices` 呼び出し禁止・Angular 12 API フェンス優先」を明記する（設定ファイル実物は [kit/configs/mcp/](kit/configs/mcp/) に収録）。
+> **結論**: MCP 設定ファイル（`.vscode/mcp.json` / `.mcp.json` / `.kiro/settings/mcp.json`）では必ず `"args": ["-y", "@angular/cli@22.2.7", "mcp", "--read-only", "--local-only"]` と `"env": { "NG_DISABLE_VERSION_CHECK": "true" }` を指定し（`--local-only` で外部通信ツールを抑止してオフライン・サンドボックス安全化）、`AGENTS.md` に「`get_best_practices` 呼び出し禁止・Angular 12 API フェンス優先」を明記する（設定ファイル実物は [kit/configs/mcp/](kit/configs/mcp/) に収録）。
 
 ---
 
@@ -71,7 +71,7 @@ Angular 12（`@angular/core@~12.2.x`, `@angular-devkit/build-angular@~12.2.x`, T
 
 | 実行対象 | 必要な Node.js バージョン | 理由 |
 | --- | --- | --- |
-| **既存 Angular 12 本体**<br/>（`ng build`, `ng serve`, `ng test` [Karma], `ng lint`, `npm ci`） | **Node.js 14.21.x または 16.20.x LTS**<br/>（※ Node 18/20 の場合は `NODE_OPTIONS=--openssl-legacy-provider` が必須だが、`node-sass` 等のネイティブアドオンがある場合は Node 14/16 が必須） | Angular 12 の内部 Webpack が MD4 ハッシュを使用しており、Node 17 以降の OpenSSL 3.0 デフォルト設定では `Error: error:0308010C:digital envelope routines::unsupported` (`ERR_OSSL_EVP_UNSUPPORTED`) でクラッシュするため |
+| **既存 Angular 12 本体**<br/>（`ng build`, `ng serve`, `ng test` [Karma], `ng lint`, `npm ci`） | **Node.js 14.21.x LTS（推奨・公式サポート範囲 `^12.14.0 \|\| ^14.15.0`）**<br/>（※ Node 16 は Angular 13 以降の公式対象。Node 18/20 の場合は `NODE_OPTIONS=--openssl-legacy-provider` が必要だが `node-sass` 等では失敗する） | Angular 12 の内部 Webpack が MD4 ハッシュを使用しており、Node 17 以降の OpenSSL 3.0 デフォルト設定では `Error: error:0308010C:digital envelope routines::unsupported` (`ERR_OSSL_EVP_UNSUPPORTED`) でクラッシュするため |
 | **AI ハーネス・MCP・E2E ゲート**<br/>（Copilot CLI / Claude Code / `aidlc-workflows` [Bun] / `@angular/cli` MCP / `tsx` / `zod` / `exceljs` / `Playwright`） | **Node.js 22 LTS または 24 LTS**<br/>（＋ `graphify` 用 **Python 3.11.5+**、`aidlc-workflows` 用 **Bun 1.2+**） | Playwright 最新版、`@angular/cli` MCP、`tsx` v4、`vitest` v5 等が `engines: { node: ">=20" / ">=22" }` を要求するため |
 
 ### 3.2 推奨ディレクトリ＆ランタイム分離構成
@@ -83,13 +83,13 @@ flowchart LR
   subgraph Runtime22["システム標準 PATH: Node 22/24 + Python 3.12 + Bun"]
     AI["AI エージェント CLI / IDE<br/>(Claude Code / Copilot / Kiro)"]
     MCP1["graphify-mcp<br/>(Python 3.12)"]
-    MCP2["@angular/cli mcp --read-only<br/>(Node 22/24)"]
+    MCP2["@angular/cli mcp --read-only --local-only<br/>(Node 22/24)"]
     HARNESS[".ai-dlc/tools/* (tsx)<br/>Gate 0, Gate 1, Gate 4 (Playwright)"]
   end
 
-  WRAP["scripts/dual-node-ng.sh<br/>(nvm / fnm / /opt/node-v16 切替)"]
+  WRAP["scripts/dual-node-ng.sh<br/>(/opt/project-node / nvm / fnm Node 14 優先)"]
 
-  subgraph Runtime16["プロジェクト専用ランタイム: Node 14.21 / 16.20"]
+  subgraph Runtime14["プロジェクト専用ランタイム: Node 14.21 LTS"]
     NG_BUILD["ng build --configuration production"]
     NG_LINT["ng lint / eslint"]
     NG_TEST["ng test --watch=false --code-coverage"]
@@ -104,13 +104,13 @@ flowchart LR
 ```
 
 1. **Docker / DevContainer サンドボックス内の構成（推奨）**:
-   - ベースイメージを `node:24-bookworm-slim` とし、`/opt/node-v16`（例: `node-v16.20.2-linux-x64.tar.xz`）または `fnm` でプロジェクト用 Node 16（または Node 14）を `/opt/project-node/bin` に展開する。
-   - Python 3.11+（`uv` + `graphifyy[mcp]`）および `bun`（`aidlc-workflows` 用）を同梱する。
+   - `npm run aidlc:install` が Angular 12 を自動検出し、ベースイメージ `node:24-bookworm-slim` に `PROJECT_NODE_VERSION=14.21.3` を `/opt/project-node/bin` へ導入してハーネス依存を `.ai-dlc/package.json` へ自動隔離する。
+   - Python 3.11+（`uv` + `graphifyy[mcp]`）および `bun`（`aidlc-workflows` 用）を必要に応じて追加する。
 2. **ハーネス依存パッケージの分離**:
-   - Angular 12 ルートの `package.json` には一切変更を加えない（または `aidlc:*` 呼び出しスクリプトの追記のみに留める）。
-   - ハーネス用の TypeScript ツール・Playwright・Excel パーサーは `.ai-dlc/tools/package.json`（Node 22/24 用）に独立インストールするか、ワークスペース上位から実行する。
+   - Angular 12 ルートの `package.json` には `dependencies` / `devDependencies` を一切追加しない（`aidlc:*` / `sandbox` スクリプトの追記のみ）。
+   - ハーネス用の TypeScript ツール・Playwright・Excel パーサーは `.ai-dlc/package.json`（Node 24 用）に独立インストールされる。
 3. **`scripts/dual-node-ng.sh` による透過的呼び分け**:
-   - [kit/configs/dual-node-ng.sh](kit/configs/dual-node-ng.sh) を配置し、`aidlc.config.yaml` の Gate 2（`build` / `lint`）、Gate 3（`unit`）、および `playwright.subsystem.config.ts` の `webServer.command` からすべて `bash scripts/dual-node-ng.sh ...` を呼ぶ。これにより、AI エージェントが Node 24 上で動いていても、Angular CLI は常に Node 14/16（クリーンな `PATH`）で確実に実行される。
+   - [kit/configs/dual-node-ng.sh](kit/configs/dual-node-ng.sh) を配置すると、`aidlc.config.yaml` の Gate 2（`build` / `lint`）・Gate 3（`unit`）および `playwright.subsystem.config.ts`（`scripts/dual-node-ng.sh` を自動検出）がすべて Node 14（クリーンな `PATH`）で Angular CLI を実行する。
 
 ---
 

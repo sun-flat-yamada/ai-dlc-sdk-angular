@@ -75,12 +75,12 @@ sequenceDiagram
 
 ### Step 0-2: キット（設定・Skills・MCP・`aidlc-workflows`）の配置
 
-[kit/README.md](kit/README.md) の対応表に従い、以下を配置する。
+[kit/README.md](kit/README.md) に従い、`kit/install.sh` で一括配置したうえで設定を反映する。
 
-1. ルートに `AGENTS.md`（Claude Code 併用の場合は `@AGENTS.md` と書いた `CLAUDE.md` も）を配置する。
-2. `.ai-dlc/config/` に `aidlc.config.yaml`（`aidlc.config.ng12.yaml` をリネームし、`angular.json` のプロジェクト名に合わせる）と `boundary-policy.yaml`（`boundary-policy.ng12.yaml` をベースに調整）を配置する。
-3. 使用する AI ツールに合わせて Skills ディレクトリ（`.github/skills/`、`.claude/skills/`、`.kiro/skills/`）へ `ng12-00`〜`ng12-05` をコピーする。
-4. 使用する AI ツールに合わせて MCP 設定（[kit/configs/mcp/](kit/configs/mcp/)）を配置する（`graphify-mcp` と `@angular/cli mcp --read-only` の 2 サーバー構成）。
+1. `bash docs/angular12-device-gui/kit/install.sh <target> --host claude,copilot,kiro` を実行し、全 8 Skills（`ng12-00`〜`ng12-07`）、`scripts/dual-node-ng.sh`、プロンプト集、設定雛形を配置する。
+2. ルートに `AGENTS.md`（Claude Code 併用の場合は `@AGENTS.md` と書いた `CLAUDE.md`、Copilot 併用の場合は `.github/copilot-instructions.md` に `copilot-instructions.ng12.md`）を配置する。
+3. `.ai-dlc/config/aidlc.config.yaml`（`aidlc:install` が Angular 12 用に自動生成済み）に、`aidlc.config.ng12.yaml` から `skills:`（`ng12-01`〜`ng12-05`）や `copilot.promptTemplate` 等をマージし、`boundary-policy.yaml` に `boundary-policy.ng12.yaml` を反映する。
+4. 使用する AI ツールに合わせて MCP 設定（[kit/configs/mcp/](kit/configs/mcp/)）を配置する（`graphify-mcp` と `NG_DISABLE_VERSION_CHECK=true npx -y @angular/cli@22.2.7 mcp --read-only --local-only` の 2 サーバー構成）。
 5. `aidlc-workflows` を利用する場合は `aidlc config --harness <claude|copilot|kiro|cursor> --project-dir . --yes` を実行後、`aidlc/spaces/default/memory/project.md` と `aidlc/spaces/default/memory/phases/construction.md` に本キットの [kit/configs/aidlc-memory/](kit/configs/aidlc-memory/) を反映する。
 
 ---
@@ -105,7 +105,7 @@ sequenceDiagram
 3. **境界ガードのドライラン確認とコミット**:
    ```bash
    npm run aidlc:guard -- --snapshot
-   git add AGENTS.md .ai-dlc/ .github/skills/ scripts/dual-node-ng.sh
+   git add AGENTS.md .ai-dlc/ .github/skills/ .github/copilot-instructions.md scripts/dual-node-ng.sh
    git commit -m "chore(aidlc): set up Angular 12 AI-DLC harness, skills and references"
    ```
 
@@ -121,36 +121,42 @@ sequenceDiagram
 git checkout -b feat/<issue番号>-device-dashboard
 ```
 
-### Step 2-2: 人間主導による 5 種インプットの配置
+### Step 2-2: 人間主導による 6 種インプットの配置
 
 [第2章](02-human-inputs-and-contracts.md) の規約に従い、以下の順序で `.ai-dlc/inputs/` に配置する（具体例は [kit/inputs-example/](kit/inputs-example/) 参照）。
 
 1. **【人間作成】要件定義書**: `.ai-dlc/inputs/requirements/REQ-DASH-device-dashboard.md`
    - 機能要件 `REQ-DASH-001`〜、安全インターロック要件、ポーリング周期、異常時復帰仕様を明記する。
-2. **【人間作成】REST API 仕様書**: `.ai-dlc/inputs/api-specs/device-control.openapi.yaml`
-   - 全エンドポイントに `operationId`、リクエスト／レスポンス JSON Schema、`400` / `409` / `503` エラースキーマを定義する。
-3. **【デザイナー提供 → AI 補助 → 人間確定】デザイン HTML / CSS**:
+2. **【人間作成（または Skill `ng12-06` たたき台 → 人間確定）】REST API 仕様書**: `.ai-dlc/inputs/api-specs/device-control.openapi.yaml`
+   - 操作単位の `operationId`、リクエスト／レスポンス JSON Schema、`400` / `409`（`code` 付き） / `503` エラースキーマを定義する。
+   - 既存資料からたたき台を作った場合は `npm run aidlc:check-openapi` で `.ai-dlc/outputs/reports/openapi-review.md` を生成し、すべての `x-review` を人間が確認・解消して削除する。
+3. **【人間確定（Skill `ng12-07` 下書き補助可）】装置モデル・安全不変条件**: `.ai-dlc/inputs/device-model/device-model.yaml`
+   - 装置状態集合（OpenAPI `enum` と一致）、遷移、`staleAfter`、コマンド別の `allowedIn` / `confirm` / `priority: emergency`、安全ルール `SAF-*`、HTTP ステータス＋エラー `code` マッピングを確定する。
+4. **【デザイナー提供 → AI 補助 → 人間確定】デザイン HTML / CSS**:
    - デザイナー受領 HTML/CSS を元に、[kit/prompts/01-input-authoring-assist.prompts.md](kit/prompts/01-input-authoring-assist.prompts.md) の **プロンプト 1-1** を使って `data-ui-id` 属性付与案を作らせ、人間が ID 名と固定ラベル文言を確定して `.ai-dlc/inputs/ui-design/device-dashboard.html` / `.css` に保存する。
-4. **【AI ドラフト補助 → 人間確定】`ui-bindings.yaml`**:
-   - **プロンプト 1-2** で HTML の `data-ui-id` と OpenAPI の `operationId` を結ぶ初期ドラフトを生成させ、**人間が必ず `states`・`enabledWhen`（安全インターロック）・`errors`（400/409/503 分岐と `idle` 復帰）を精査・修正** して `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml` に保存する。
-5. **【人間（QA）単独作成 ※AI 生成禁止】Excel サブシステムテスト仕様書**:
-   - 要件定義書・デザインモック・OpenAPI を元に、QA またはテスト設計者が `.ai-dlc/inputs/subsystem-tests/ST-DASH-device-dashboard.xlsx` を作成する（`@ui-id` 記法、モック API 応答、期待画面表示、期待 CSS、期待 API リクエスト、要件 ID 列を記入）。
+5. **【AI ドラフト補助 → 人間確定】`ui-bindings.yaml`**:
+   - **プロンプト 1-2** で HTML の `data-ui-id` と OpenAPI の `operationId` を結ぶ初期ドラフトを生成させ、**人間が必ず `states`・`enabledWhen`（安全インターロック・`!device.stale`・確認ボタン TOCTOU 対策）・`errors`（400/409/503 分岐と `ready` 復帰）を精査・修正** して `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml` に保存する。
+6. **【人間（QA）単独作成 ※AI 生成禁止】Excel サブシステムテスト仕様書**:
+   - 要件定義書・デザインモック・OpenAPI・`device-model.yaml` を元に、QA またはテスト設計者が `.ai-dlc/inputs/subsystem-tests/ST-DASH-device-dashboard.xlsx` を作成する（`@ui-id` 記法、モック API 応答、期待画面表示、期待 CSS、期待 API リクエスト、要件 ID・`SAF-*` ID 列を記入）。
 
-### Step 2-3: Gate 0（機械的整合性チェック）の実行と合意形成
+### Step 2-3: Gate 0（機械的整合性・4 段階安全チェック）の実行と合意形成
 
 ```bash
-# 1. Excel テスト仕様書を構造化 JSON (SHA-256 付き) と Markdown 一覧へ変換
+# 1. OpenAPI の x-review 残件と契約チェック（0 errors になるまで解消）
+npm run aidlc:check-openapi
+
+# 2. Excel テスト仕様書を構造化 JSON (SHA-256 付き) と Markdown 一覧へ変換
 npm run aidlc:parse-excel
 
-# 2. Gate 0: 5 種インプット横断の整合性検査とバインディング対応表出力
+# 3. Gate 0: 6 種インプット横断の整合性検査・4 段階安全検査と対応表出力
 npm run aidlc:validate-inputs
 ```
 
-- **エラー（`error`）が 1 件でもある場合**: AI を動かす前にインプット側（タイポした `data-ui-id`、存在しない `operationId`、未宣言の状態遷移先、Excel 内の URL パス不一致など）を修正し、`0 errors` になるまで繰り返す。
+- **エラー（`error`）が 1 件でもある場合**: AI を動かす前にインプット側（未解消の `x-review`、タイポした `data-ui-id`、存在しない `operationId`、OpenAPI `enum` と `device-model.yaml` の状態不一致、未宣言の状態遷移先、確認ボタンの `enabledWhen` 漏れ、Excel 内の URL パス不一致など）を修正し、`0 errors` になるまで繰り返す。
 - **警告（`warning`）の確認**:
   - 「特定の `REQ-DASH-*` を検証する Excel ケースが無い」警告が出た場合は、Excel にテストケースを追加する。
-  - 「OpenAPI の `409` レスポンスに対応する `errors.busy` が `ui-bindings.yaml` に無い」警告が出た場合は、`ui-bindings.yaml` にエラーハンドリングを追記する。
-- **人間によるレビューゲート**: 生成された `.ai-dlc/outputs/reports/binding-matrix.md`（画面要素 × イベント × API × 状態遷移の一覧表）を UI・API・QA 担当者で読み合わせ、認識齟齬がないことを確認したら、**`.ai-dlc/inputs/` と `boundary-policy.yaml`（新画面ディレクトリを `rebuildable` に設定）をコミットしてインプットを凍結する**。
+  - 「OpenAPI の `409` レスポンスに対応する `errors.busy` 等が `ui-bindings.yaml` に無い」警告が出た場合は、`ui-bindings.yaml` にエラーハンドリングを追記する。
+- **人間によるレビューゲート**: 生成された `.ai-dlc/outputs/reports/binding-matrix.md`（画面要素 × イベント × API × 状態遷移の一覧表）と `.ai-dlc/outputs/reports/safety-matrix.md`（`SAF-*` 安全トレーサビリティ表）を UI・API・制御・QA 担当者で読み合わせ、認識齟齬がないことを確認したら、**`.ai-dlc/inputs/` と `boundary-policy.yaml`（新画面ディレクトリを `rebuildable` に設定）をコミットしてインプットを凍結する**。
 
 ```bash
 git add .ai-dlc/inputs/ .ai-dlc/config/boundary-policy.yaml

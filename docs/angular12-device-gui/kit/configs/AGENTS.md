@@ -50,6 +50,7 @@
    - 要件: `.ai-dlc/inputs/requirements/*.md`（`REQ-*`）
    - 見た目・DOM・固定文言・`data-ui-id`: `.ai-dlc/inputs/ui-design/*.html`, `*.css`
    - 通信契約・スキーマ・エラーコード: `.ai-dlc/inputs/api-specs/*.openapi.yaml`（`operationId`）
+   - 装置状態・安全不変条件・エラー対応表: `.ai-dlc/inputs/device-model/device-model.yaml`（`SAF-*`、生成物: `.ai-dlc/outputs/reports/safety-matrix.md`）
    - 画面状態遷移・イベント・API 紐付け・インターロック条件: `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml`
    - 最終受入基準: `.ai-dlc/inputs/subsystem-tests/*.xlsx`（変換後: `.ai-dlc/outputs/generated-tests/subsystem-cases.md` / `.json`）
    - 既存流用資産: `.ai-dlc/references/*.md`
@@ -58,13 +59,14 @@
 2. **5 ゾーン境界ポリシー（`.ai-dlc/config/boundary-policy.yaml`）**:
    - `immutable`: 編集・削除・リネーム厳禁（`import` による流用のみ）。違反は Gate 1 で自動 Revert される。
    - `extensible`: 既存行の変更・削除・並び替え厳禁（新規行の挿入のみ）。特に `app-routing.module.ts` では **ワイルドカード `{ path: '**', ... }` の直前** に新ルートを挿入すること。
-   - `rebuildable`: 今回の実装対象 Feature Module / API Service / テスト出力領域。
+   - `rebuildable`: 今回の実装対象 Feature Module / API Service / ローカルシミュレータ / テスト出力領域。
    - `deletable`: 明示的に廃止指定された旧モジュール領域。
    - `ignored`: 参照・変更ともに禁止。
 
 3. **装置制御 GUI の安全設計原則**:
-   - アクション送信（運転開始・停止・リセット・設定適用）は必ず `exhaustMap` 等で **実行中の二重送信を防止** する。
-   - アクション完了後やエラー発生後は、`finalize` 等で確実に操作可能な待機状態（`idle`）へ復帰させ、画面が永久ロックする行き止まり状態を作らない。
+   - **通常コマンドの二重送信抑止と通信鮮度ロックアウト**: 運転開始・停止・リセット・設定適用は必ず `exhaustMap` 等で実行中の二重送信を防止し、`device.stale`（`staleAfter` 超過）時および許可外状態では操作を無効化する（確認モーダル内の実行ボタンも含めて TOCTOU を防ぐ）。
+   - **非常停止（`priority: emergency`）の完全独立即時経路**: 非常停止は通常コマンドの `exhaustMap` キューに絶対に入れず、`disabled`・非表示・`device.stale` ロックアウト・確認ダイアログを一切バイパスし、確認モーダル表示中でも前面（`z-index`）から 1 タップで即時発火させる。
+   - **画面デッドロック防止**: アクション完了後やエラー発生後は、`finalize` 等で確実に操作可能な待機状態（`ready` / `idle`）へ復帰させ、画面が永久ロックする行き止まり状態を作らない。
    - 周期ポーリング応答受信時、ユーザーが編集中のフォームコントロール（`dirty === true`）の値を上書きしてはならない。
    - `ngOnDestroy()` で全タイマー・ポーリング購読を確実に停止する。
 

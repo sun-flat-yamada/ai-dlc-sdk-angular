@@ -23,9 +23,9 @@ loop:
   requireCleanWorkingTree: true
   dependencyGuard:
     enabled: true
-    paths: [node_modules]
-    # Restore project dependencies using the Angular 12 Node 14/16 runtime if tampered with
-    restoreCommand: [npm, ci, --no-audit, --no-fund]
+    paths: [node_modules, .ai-dlc/node_modules]
+    # Rebuilds project node_modules (Node 14) and isolated .ai-dlc/node_modules (Node 24)
+    restoreCommand: [bash, .devcontainer/install-deps.sh]
     restoreTimeoutMinutes: 20
     clearBeforeGates: [.angular/cache]
 
@@ -87,15 +87,15 @@ copilot:
 
 gates:
   build:
-    # Runs Angular 12 production build (including bundle budgets) via Node 14/16 wrapper
+    # Runs Angular 12 production build (including bundle budgets) via Node 14 wrapper
     command: [bash, scripts/dual-node-ng.sh, build, --configuration, production]
     timeoutMinutes: 15
   lint:
-    # Requires @angular-eslint configured in angular.json (or replace with [npx, eslint, src/])
+    # Requires @angular-eslint configured in angular.json (set enabled: false if no linter is configured)
     command: [bash, scripts/dual-node-ng.sh, lint]
     timeoutMinutes: 10
   unit:
-    # Angular 12 Karma flags: --watch=false --code-coverage (requires json-summary in karma.conf.js)
+    # Angular 12 Karma flags: --watch=false --code-coverage (sandbox exports CHROME_BIN=/usr/local/bin/aidlc-chrome)
     command:
       [
         bash,
@@ -103,15 +103,23 @@ gates:
         test,
         --watch=false,
         --code-coverage,
-        --browsers=ChromeHeadlessCI,
+        --browsers=ChromeHeadless,
       ]
     timeoutMinutes: 20
     coverage:
       summaryFile: coverage/device-gui/coverage-summary.json
       thresholds: { statements: 80, branches: 70, functions: 80, lines: 80 }
   subsystem:
-    # Playwright runs under Node 22/24; ensure playwright.subsystem.config.ts uses dual-node-ng.sh serve
-    command: [npx, playwright, test, --config, .ai-dlc/tools/playwright.subsystem.config.ts]
+    # Playwright runs under harness Node 24; playwright.subsystem.config.ts auto-detects scripts/dual-node-ng.sh
+    node: harness
+    command:
+      [
+        node,
+        .ai-dlc/node_modules/@playwright/test/cli.js,
+        test,
+        --config,
+        .ai-dlc/tools/playwright.subsystem.config.ts,
+      ]
     timeoutMinutes: 30
     reportFile: .ai-dlc/outputs/generated-tests/report/results.json
     requireAllCasesCovered: true
@@ -136,3 +144,11 @@ qcd:
     inputPreparation: 4
     review: 4
     other: 0
+
+skills:
+  context: ng12-01-context-and-boundary
+  implement: ng12-02-dashboard-action-impl
+  gate: ng12-03-excel-subsystem-gate
+  fix: ng12-04-self-healing-fix
+  reverseDoc: ng12-05-reverse-spec-doc
+  qcd: 06-qcd-benchmark

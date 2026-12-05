@@ -25,13 +25,15 @@ flowchart TB
 | --- | --- |
 | `orchestrator.ts` | Modes `validate-env`, `full-loop`, `reverse-doc`. Prepares the run (Excel → JSON, Gate 0, baseline snapshot), drives iterations 1..N, writes reports, runs post-processing. |
 | `copilot-cli-adapter.ts` | Writes the prompt to `<id>.prompt.md`, runs `copilot -p "<read the prompt file>" …` with the argument template from `aidlc.config.yaml`, records duration, prompt size, usage (`--usage-output-file`), transcript (`--share`) and the files changed by the call. `--dry-run` skips the process call. |
-| `validate-inputs.ts` | Gate 0. Cross-checks `ui-bindings.yaml` with the design HTML, OpenAPI (operations, request properties, response paths, error responses) and requirement IDs, and the Excel cases with all of them (`@ui-id` references, API responses / expected requests against OpenAPI, requirement IDs and coverage of every screen requirement). Writes `binding-matrix.md`. |
+| `validate-inputs.ts`, `lib/device-model.ts` | Gate 0. Cross-checks `ui-bindings.yaml` with the design HTML, OpenAPI (operations, request properties, response paths, error responses, `x-review` marks) and requirement IDs, runs 4-level safety checks when `device-model.yaml` exists, and cross-checks Excel cases (`@ui-id`, OpenAPI, requirements, `SAF-*` coverage). Writes `binding-matrix.md` and `safety-matrix.md`. |
+| `check-openapi.ts`, `lib/openapi-draft.ts` | Standalone OpenAPI contract & `x-review` checker (`aidlc:check-openapi`). Generates `openapi-review.md` sorted with `safety: true` items first. |
 | `boundary-guard.ts` | Classifies every change since the baseline (`git diff` + untracked files) into zones and reverts violations. |
 | `excel-to-test-ast.ts` | Detects the header row, maps English / Japanese headers, parses steps, mocked API responses, expected UI / CSS / API, `@ui-id` references. Hashes the cases. |
-| `gate-runner.ts` | Runs gates in order; a failing gate turns the following gates into `skipped`. Parses tool output into `{ where, message }` failures for the fix prompt. |
+| `gate-runner.ts` | Runs gates in order; a failing gate turns the following gates into `skipped`, while gates with `enabled: false` are reported as `disabled`. Parses tool output into `{ where, message }` failures for the fix prompt. |
 | `subsystem-kit.ts` | Playwright helpers for generated tests: `loadCase`, `ui`, `mockDeviceApi`, `expectApiRequests`, `expectNoRequest`, `expectCss`. Expected values always come from the JSON. |
 | `qcd-calculator.ts` | QCD metrics from the run history and `human-qcd.json`; Markdown (ja / en) + JSON. |
-| `install.ts` | Copies the SDK (including the sandbox) into another Angular repository. The only command allowed outside the sandbox. |
+| `angular-env.ts`, `lib/angular-env.ts` | Read-only inspector (`aidlc:env`) that reports Angular version, required Node.js range, unit runner, and recommended gate commands. Allowed outside the sandbox alongside `aidlc:install`. |
+| `install.ts` | Copies the SDK (including the sandbox) into another Angular repository. Allowed outside the sandbox (read/copy only, executes no project code). |
 | `lib/sandbox.ts`, `sandbox-check.ts` | Detects the sandbox (`AIDLC_SANDBOX` + container marker, firewall marker bound to PID 1, live egress probe, host credential bridges) and enforces `sandbox.enforce` at the start of every CLI entry point. |
 
 ## The loop

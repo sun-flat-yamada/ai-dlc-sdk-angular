@@ -11,6 +11,7 @@ connected by **stable IDs** instead of prose.
 | Structure and look | `ui-design/*.html` + `*.css` | `data-ui-id="<ui-id>"` |
 | External contract | `api-specs/*.openapi.yaml` | `operationId` |
 | **UI ⇄ API ⇄ state** | **`ui-bindings/ui-bindings.yaml`** | references both IDs |
+| Device state & safety (optional) | `device-model/device-model.yaml` | `SAF-nnn`, `operationId` |
 | Acceptance | `subsystem-tests/*.xlsx` | case ID, `@ui-id` |
 
 HTML/CSS and OpenAPI alone leave the binding, the state transitions and the error behaviour implicit; the
@@ -69,7 +70,8 @@ screens:
 ```
 
 Expression vocabulary (for the implementer, not evaluated by the harness): `state`, `form.<field>`,
-`form.valid`, `form.<field>.invalid`, `device.isOperable`, `response.<path>`.
+`form.valid`, `form.<field>.invalid`, `device.isOperable`, `device.state`, `device.stale`, `confirming`,
+`response.<path>`.
 
 ### What Gate 0 checks
 
@@ -79,9 +81,11 @@ Expression vocabulary (for the implementer, not evaluated by the harness): `stat
 | Every bound element exists as `data-ui-id` in the design; every `data-ui-id` is bound or `static`; no duplicates; IDs unique across screens | error |
 | `initial` / every `transition` is a declared state | error |
 | `call` exists as `operationId`; `request` keys exist in the request schema; `source.path` exists in the response schema | error |
+| Open `x-review` markers in OpenAPI specs (use `npm run aidlc:check-openapi` to list and resolve them) | error |
 | Required request properties not mapped; error outcomes without a matching OpenAPI response; OpenAPI error responses without an outcome | warning |
 | Operation not bound anywhere (mark shared ones with `x-ui-binding: shared`) | warning |
 | Requirement IDs not found in `requirements/` | warning |
+| Device model 4-level checks (when `device-model/device-model.yaml` exists): model integrity, OpenAPI state `enum` & mutating operations, `ui-bindings.yaml` interlocks / `!device.stale` / lockout / `confirm: required` (including `confirms` button TOCTOU guard) / emergency bypass, and `SAF-*` Excel coverage; writes `safety-matrix.md` | error / warning |
 | Excel `@ui-id` references that do not exist | error |
 | Excel API responses / expected requests that match no OpenAPI operation (under the `servers` base path); expected request properties missing from the request schema | error |
 | Excel API response status not declared for the operation | warning |
@@ -96,7 +100,21 @@ Expression vocabulary (for the implementer, not evaluated by the harness): `stat
 ## OpenAPI
 
 - An `operationId` on every operation, JSON request / response schemas, and every error response the device
-  really returns (400 with `fieldErrors`, 409 / 503 busy, 404).
+  really returns (400 with `fieldErrors`, 409 with `code`, 503 busy, 404).
+- When drafting an OpenAPI file from legacy materials, mark unconfirmed items with `x-review` (and trace
+  provenance with `x-draft-source`). Run `npm run aidlc:check-openapi` to generate
+  `.ai-dlc/outputs/reports/openapi-review.md` sorted by `safety: true` first; Gate 0 blocks until every
+  `x-review` marker is resolved and removed.
+
+## Device model (optional)
+
+- For industrial / embedded device-control GUIs, add `.ai-dlc/inputs/device-model/device-model.yaml` to
+  declare device states, transitions, `staleAfter`, command `allowedIn` / `confirm` / `priority: emergency`,
+  `SAF-*` safety rules, and HTTP + error `code` mappings.
+- Gate 0 runs 4-level safety checks, writes `.ai-dlc/outputs/reports/safety-matrix.md`, and injects both
+  into agent prompts. See [Angular 12 device-control GUI guide §3.3b](angular12-device-gui/02-human-inputs-and-contracts.md)
+  and [kit/inputs-example/device-model/device-model.yaml](angular12-device-gui/kit/inputs-example/device-model/device-model.yaml)
+  for a complete example.
 
 ## Excel subsystem tests
 

@@ -19,7 +19,7 @@
 | **Reactive Forms** | `FormGroup<{ temp: FormControl<number> }>`、`NonNullableFormBuilder`、`FormRecord`、Signal Forms（v14〜22+） | Untyped `FormGroup` / `FormBuilder`（`this.fb.group({ targetTempC: [80, [Validators.required, ...]] })`） |
 | **遅延ロードルート** | `loadComponent: () => import('./x').then(m => m.XComponent)`（v14+） | `loadChildren: () => import('./features/x/x.module').then(m => m.XModule)` |
 | **ライフサイクル購読解除** | `takeUntilDestroyed()`（`@angular/core/rxjs-interop`、v16+） | `private readonly destroy$ = new Subject<void>();` + `takeUntil(this.destroy$)` + `ngOnDestroy()` で `.next(); .complete();` |
-| **RxJS 6.6 互換性** | `firstValueFrom()`, `lastValueFrom()`, `throwError(() => err)`（※ `rxjs` が `~6.6.0` の場合コンパイルエラー） | Observable パイプラインで完結させる。`throwError(err)`（RxJS 6/7 両対応または版に合わせる） |
+| **RxJS 6.6 / 7.x 互換性** | `firstValueFrom()`, `lastValueFrom()`, `throwError(() => err)`（※ `rxjs` が `~6.6.0` の場合コンパイルエラー） | Observable パイプラインで完結させる。`rxjs` 6.6 なら `throwError(err)`、7.x なら非推奨警告を避けて `throwError(() => err)` を `package.json` の版に合わせて選択 |
 
 ---
 
@@ -326,11 +326,9 @@ export class DeviceDashboardPageComponent implements OnInit, OnDestroy {
                   const isInitialLoad = this.state$.value === 'loading';
                   this.summary$.next(summary);
                   // Never overwrite user's in-progress edits on background poll!
+                  // Keep emitEvent: true (default) so statusChanges updates vm$.canApplySetpoint.
                   if (isInitialLoad || !this.setpointForm.dirty) {
-                    this.setpointForm.patchValue(
-                      { targetTempC: summary.targetTempC },
-                      { emitEvent: false },
-                    );
+                    this.setpointForm.patchValue({ targetTempC: summary.targetTempC });
                     this.setpointForm.markAsPristine();
                   }
                   if (isInitialLoad || this.state$.value === 'error') {
@@ -361,13 +359,11 @@ export class DeviceDashboardPageComponent implements OnInit, OnDestroy {
           this.state$.next('executing');
           this.banner$.next(null);
           return this.api.executeDeviceAction({ action }).pipe(
-            tap((res) => {
-              const current = this.summary$.value;
-              if (current) {
-                this.summary$.next({ ...current, runState: res.runState });
-              }
+            tap(() => {
+              // DP-03: 202 Accepted only means the controller accepted the request; re-poll real state.
               this.banner$.next({ kind: 'success', text: this.successMessageFor(action) });
               this.feedback.beep('accept');
+              this.refreshTrigger$.next();
             }),
             catchError((err: ApiError) => {
               this.handleApiError(err, 'コマンドの実行に失敗しました');
@@ -453,7 +449,7 @@ export class DeviceDashboardPageComponent implements OnInit, OnDestroy {
 3. **`DP-03`（`202 Accepted` と状態遷移完了の分離）**: 非同期コマンド（`startRun`, `stopRun` 等）の `202` 応答は「コントローラが要求を受け付けた」ことしか意味しない。ローカルで勝手に「完了」と決め打ちせず、成功直後に `refreshTrigger$.next()` で `getDashboardSummary()` を即時再取得し、実機の `preparing` → `running` 遷移を追跡する。
 4. **`DP-04`（コマンド通信の自動リトライ厳禁）**: 装置を動かす `POST` / `PUT` / `PATCH` / `DELETE` に RxJS の `retry()` や `retryWhen()` を絶対に付けない（通信瞬断回復後に意図せぬタイミングで装置が動き出す重大事故を防ぐ）。
 5. **`DP-05`（通信鮮度 `device.stale` の時刻差判定）**: 最終成功時刻 `lastOkAt` を保持し、`timer(0, 1000)` で `Date.now() - lastOkAt > STALE_AFTER_MS`（例: 5000ms）を判定する。`stale` 中は `@stale-banner` を表示し、非常停止以外の全操作を無効化する（Playwright テストでは `page.clock.fastForward(6000)` で決定論的に検証する）。
-6. **`DP-06`（`finalize` による画面デッドロック防止）**: 成功・HTTP 400・409・503・通信切断のいずれで終わっても `finalize(() => this.state$.next('ready'))` で待機状態へ復帰させ、画面が永久ロックしないようにする。
+6. **`DP-06`（`finalize` による画面デッドロック防止）**: 成功・HTTP 400・409・503・通信切断のいずれで終わっても `finalize(() => this.state$.next('idle'))`（`ui-bindings.yaml` で `ready` を採用する場合は `'ready'`）で待機状態へ復帰させ、画面が永久ロックしないようにする。
 7. **`DP-07`（HTTP `409` エラー `code` の厳密判別）**: 同じ HTTP `409` でもレスポンス本文の `err.code`（`INTERLOCK_LOCKED` vs `STATE_CONFLICT`）で `device-model.yaml` のエラー表通りの文言を一字一句違えず出し分ける。
 8. **`DP-08`（`!setpointForm.dirty` ガードによる編集中フィールド保護）**: オペレーターがタッチパネルのテンキーで目標温度を入力している最中に周期ポーリングが返ってきても、編集中の値が巻き戻らないようにする。
 9. **`DP-09`（`getRawValue()` による無効化フィールド欠落防止）**: 条件付きで一部コントロールを `disable()` する画面では `form.value` から当該キーが消えて OpenAPI `required` 違反を起こすため、常に `form.getRawValue()` を使用する。

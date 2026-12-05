@@ -149,7 +149,7 @@ mechanically. Details and rationale: [docs/input-format.md](docs/input-format.md
 .github/skills/  01-context-and-boundary … 06-qcd-benchmark (Agent Skills for Copilot CLI)
 src/             sample "existing" Angular 22 front-panel app (800×480, zoneless, signals)
 scripts/         sandbox.ts (host launcher of the sandbox), pr-autopilot.ts (PR Auto-Pilot), scan-secrets.ts
-docs/            sandbox, pr-auto-merge, architecture, input format, adoption guide
+docs/            sandbox, pr-auto-merge, architecture, input format, adoption guide, angular12-device-gui/
 ```
 
 ## Documentation

@@ -55,11 +55,13 @@ zones:
       - src/environments/**
 
   rebuildable:
-    description: Freely create/implement feature NgModule, component, state, API service and unit tests.
+    description: Freely create/implement feature NgModule, component, state, API service, unit tests and local device simulator.
     paths:
       - src/app/features/device-dashboard/**
       - src/app/api/device-control/**
       - src/app/layout/nav-items.spec.ts
+      - tools/device-sim/**
+      - proxy.conf.device-sim.json
       - .ai-dlc/outputs/**
 
   deletable:

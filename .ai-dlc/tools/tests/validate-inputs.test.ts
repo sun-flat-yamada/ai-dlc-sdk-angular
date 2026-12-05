@@ -526,4 +526,140 @@ screens:
       ]),
     );
   });
+
+  it('fails closed in gateStates on non-literal or uppercase includes elements (issue #56)', () => {
+    expect(gateStates("['idle', 'RUNNING'].includes(device.state)")).toBeNull();
+    expect(gateStates("['idle', ...allStates].includes(device.state)")).toBeNull();
+    expect(gateStates('[].includes(device.state)')).toBeNull();
+    expect(gateStates("['idle', 'paused'].includes(device.state)")).toEqual(
+      new Set(['idle', 'paused']),
+    );
+  });
+
+  it('catches missing operationId, OpenAPI enum drift, and missing confirms enabledWhen (issue #56)', () => {
+    const tmp = tempRepo();
+    cleanup = tmp.cleanup;
+    const paths = resolvePaths(tmp.dir);
+    mkdirSync(paths.inputs.apiSpecs, { recursive: true });
+    mkdirSync(paths.inputs.deviceModel, { recursive: true });
+    mkdirSync(paths.inputs.uiDesign, { recursive: true });
+    mkdirSync(paths.inputs.uiBindings, { recursive: true });
+
+    writeFileSync(
+      path.join(paths.inputs.apiSpecs, 'dev.openapi.yaml'),
+      `openapi: 3.1.0
+info: { title: Dev, version: 1.0.0 }
+servers: [{ url: /api/v1 }]
+paths:
+  /status:
+    get:
+      operationId: getStatus
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runState:
+                    type: string
+                    enum: [stopped, running, maintenance]
+  /commands/stop:
+    post:
+      operationId: stopRun
+      responses:
+        '202': { description: accepted }
+  /commands/purge:
+    post:
+      responses:
+        '202': { description: accepted }
+`,
+      'utf8',
+    );
+    writeFileSync(
+      path.join(paths.inputs.deviceModel, 'device-model.yaml'),
+      `version: 1
+device: { name: TestDev }
+apiSpecs: [dev.openapi.yaml]
+state:
+  values: [stopped, running]
+  initial: stopped
+  source: { call: getStatus, path: $.runState, poll: 2s, staleAfter: 5s }
+  transitions:
+    - { from: running, to: stopped, by: stopRun }
+commands:
+  stopRun:
+    allowedIn: [running]
+    confirm: required
+    safety: [SAF-001]
+safety:
+  SAF-001:
+    kind: stale
+    description: Disable commands when telemetry is stale
+`,
+      'utf8',
+    );
+    writeFileSync(
+      path.join(paths.inputs.uiDesign, 'dash.html'),
+      `<div data-ui-id="root"><button data-ui-id="stop-btn"></button><div data-ui-id="dlg"><button data-ui-id="ok-btn"></button><button data-ui-id="cancel-btn"></button></div></div>`,
+      'utf8',
+    );
+    writeFileSync(
+      path.join(paths.inputs.uiBindings, 'ui-bindings.yaml'),
+      `version: 1
+apiSpecs: [dev.openapi.yaml]
+screens:
+  dash:
+    title: Dash
+    route: /dash
+    design: dash.html
+    states: [ready, sending]
+    initial: ready
+    static: [root]
+    elements:
+      stop-btn:
+        kind: button
+        enabledWhen: "!device.stale && device.state == 'running' && state == 'ready'"
+        on:
+          press:
+            confirm: { dialog: dlg, message: "Stop?" }
+            call: stopRun
+            transition: sending
+            errors: { default: { transition: ready } }
+      dlg:
+        kind: container
+      ok-btn:
+        kind: button
+        on:
+          press: { confirms: stop-btn }
+      cancel-btn:
+        kind: button
+        on:
+          press: { cancels: stop-btn }
+`,
+      'utf8',
+    );
+
+    const out = validateDeviceModel({
+      modelFile: path.join(paths.inputs.deviceModel, 'device-model.yaml'),
+      paths,
+      bindings: validateInputs(paths).bindings,
+    });
+    const errs = out.findings.filter((f) => f.level === 'error').map((f) => f.message);
+    expect(errs).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/missing operationId/),
+        expect.stringMatching(
+          /OpenAPI enum.*declares states \[maintenance\] missing from device-model\.yaml/,
+        ),
+        expect.stringMatching(
+          /confirm button "ok-btn" for stopRun must positively constrain device\.state/,
+        ),
+        expect.stringMatching(
+          /SAF-001: confirm button "ok-btn" for stopRun must require `!device\.stale`/,
+        ),
+      ]),
+    );
+  });
 });

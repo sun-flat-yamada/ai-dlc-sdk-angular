@@ -1,12 +1,14 @@
 {
   "servers": {
     "graphify": {
+      "type": "stdio",
       "command": "graphify-mcp",
-      "args": ["graphify-out/graph.json"]
+      "args": ["${workspaceFolder}/graphify-out/graph.json"]
     },
     "angular-cli": {
+      "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@angular/cli@22", "mcp", "--read-only", "--local-only"],
+      "args": ["-y", "@angular/cli@22.2.7", "mcp", "--read-only", "--local-only"],
       "env": {
         "NG_DISABLE_VERSION_CHECK": "true"
       }

@@ -22,7 +22,7 @@ description: Assists humans in structuring device-model.yaml (leaving undecided 
 
 ## Part B: ゼロ依存ローカル装置シミュレータ（`tools/device-sim/`）
 
-> **注意**: 自動サブシステムテスト（Gate 4）は Playwright の `routeFromCase` モックを使い、シミュレータには依存しない。シミュレータは**人間がブラウザで通し操作を確かめるため**の補助ツールである。
+> **注意**: 自動サブシステムテスト（Gate 4）は Playwright の `mockDeviceApi` モックを使い、シミュレータには依存しない。シミュレータは**人間がブラウザで通し操作を確かめるため**の補助ツールである。
 
 ### 生成する構成（`package.json` や `src/` は変更しない）
 

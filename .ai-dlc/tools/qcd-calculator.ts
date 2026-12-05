@@ -124,13 +124,14 @@ export interface QcdResult {
   };
 }
 
+const isExecuted = (g: GateResult) => g.status !== 'skipped' && g.status !== 'disabled';
 const lastWith = (gates: GateResult[][], gate: GateResult['gate']) =>
   [...gates]
     .reverse()
     .flat()
-    .find((g) => g.gate === gate && g.status !== 'skipped');
+    .find((g) => g.gate === gate && isExecuted(g));
 const firstWith = (gates: GateResult[][], gate: GateResult['gate']) =>
-  gates.flat().find((g) => g.gate === gate && g.status !== 'skipped');
+  gates.flat().find((g) => g.gate === gate && isExecuted(g));
 const metric = (g: GateResult | undefined, key: string): Num => (g?.metrics?.[key] ?? null) as Num;
 const rate = (ai: number, human: number): Num => (human > 0 ? (human - ai) / human : null);
 const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
@@ -193,7 +194,7 @@ export function calculateQcd(run: RunRecord, human: HumanBaseline, config: Aidlc
         subsystemFinalPassRate: metric(lastSub, 'passRate'),
         passRateByIteration: gates.map((g) =>
           metric(
-            g.find((x) => x.gate === 'subsystem' && x.status !== 'skipped'),
+            g.find((x) => x.gate === 'subsystem' && isExecuted(x)),
             'passRate',
           ),
         ),

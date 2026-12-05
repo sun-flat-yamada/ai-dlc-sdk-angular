@@ -120,7 +120,11 @@ export function minVersion(range: string): Version | null {
   if (!sets) return null;
   let best: Version | null = null;
   for (const set of sets) {
-    const lows = set.filter((c) => c.op === '>=' || c.op === '=').map((c) => c.v);
+    const lows: Version[] = [];
+    for (const c of set) {
+      if (c.op === '>=' || c.op === '=') lows.push(c.v);
+      else if (c.op === '>') lows.push([c.v[0], c.v[1], c.v[2] + 1]);
+    }
     const low = lows.length
       ? lows.reduce((a, b) => (compareVersions(a, b) >= 0 ? a : b))
       : ([0, 0, 0] as Version);

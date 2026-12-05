@@ -3,7 +3,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { freePort, mutationSurvivors, unverified } from '../gate-runner.js';
+import { allGatesPassed, freePort, mutationSurvivors, unverified } from '../gate-runner.js';
 import { EVALUATED_ANNOTATION, KILLED_ANNOTATION, MUTANTS } from '../lib/mutants.js';
 import { analyzeGeneratedTests, analyzeTestFile } from '../lib/test-structure.js';
 import {
@@ -271,5 +271,30 @@ describe('Gate 2 budgets (issue #21)', () => {
           'bundle initial exceeded maximum budget. Budget 600.00 kB was not met by 12.00 kB with a total of 612.00 kB.',
       },
     ]);
+  });
+});
+
+describe('Disabled gates in allGatesPassed (issue #55)', () => {
+  const mk = (
+    gate: 'build' | 'lint' | 'unit',
+    status: 'pass' | 'fail' | 'skipped' | 'disabled',
+  ) => ({
+    gate,
+    status,
+    durationMs: 0,
+    summary: status,
+    failures: [],
+  });
+
+  it('passes when all enabled gates pass and an optional gate (e.g. lint) is disabled', () => {
+    expect(allGatesPassed([mk('build', 'pass'), mk('lint', 'disabled'), mk('unit', 'pass')])).toBe(
+      true,
+    );
+  });
+
+  it('fails when any gate is skipped or failed, or when all gates are disabled', () => {
+    expect(allGatesPassed([mk('build', 'pass'), mk('lint', 'skipped')])).toBe(false);
+    expect(allGatesPassed([mk('build', 'fail'), mk('lint', 'disabled')])).toBe(false);
+    expect(allGatesPassed([mk('lint', 'disabled')])).toBe(false);
   });
 });

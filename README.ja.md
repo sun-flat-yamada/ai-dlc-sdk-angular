@@ -5,6 +5,7 @@
 [![CI](https://github.com/sun-flat-yamada/ai-dlc-sdk-angular/actions/workflows/ci.yml/badge.svg)](https://github.com/sun-flat-yamada/ai-dlc-sdk-angular/actions/workflows/ci.yml)
 [![Security](https://github.com/sun-flat-yamada/ai-dlc-sdk-angular/actions/workflows/security.yml/badge.svg)](https://github.com/sun-flat-yamada/ai-dlc-sdk-angular/actions/workflows/security.yml)
 [![Angular 22](https://img.shields.io/badge/Angular-22-dd0031?logo=angular)](https://angular.dev)
+[![GitHub Copilot CLI](https://img.shields.io/badge/GitHub%20Copilot%20CLI-1.0-000?logo=githubcopilot)](https://docs.github.com/copilot/how-tos/copilot-cli)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **組込み機器のフロントパネル GUI（Angular）向けの、リポジトリ内蔵型 AI-DLC（AI 駆動開発ライフサイクル）SDK です。**
@@ -145,12 +146,12 @@ Excel のテストケースも `@ui-id` で要素を指すため、要件から�
 .github/skills/  01-context-and-boundary … 06-qcd-benchmark（Copilot CLI 用の Agent Skills）
 src/             サンプルの「既存」Angular 22 フロントパネルアプリ（800×480、zoneless、signals）
 scripts/         sandbox.ts（Sandbox のホスト側ランチャー）、pr-autopilot.ts（PR Auto-Pilot）、scan-secrets.ts
-docs/            sandbox、pr-auto-merge、architecture、input format、adoption guide
+docs/            sandbox、pr-auto-merge、architecture、input format、adoption guide、angular12-device-gui/
 ```
 
 ## ドキュメント
 
-ドキュメントは英語です。
+注記のないドキュメントは英語です（日本語ドキュメントには「（日本語）」と表記しています）。
 
 - [Sandbox](docs/sandbox.md) — すべてのコマンドを実行する隔離環境と、その強制のしくみ
 - [プルリクエストのマージ](docs/pr-auto-merge.md) — PR Auto-Pilot: CI の確認、承認、rebase merge

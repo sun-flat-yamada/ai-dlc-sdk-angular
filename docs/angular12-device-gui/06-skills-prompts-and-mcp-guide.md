@@ -6,11 +6,11 @@
 
 ## 1. 主要 AI ハーネス別の配置先マッピング
 
-本キットの `AGENTS.md`、Skills（`ng12-00`〜`ng12-05`）、MCP 設定、および [awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows) は、使用する AI ツールに応じて下表のパスへ配置する（複数ツールをチーム内で併用する場合は両方置いても競合しない）。
+本キットの `AGENTS.md`、Skills（`ng12-00`〜`ng12-07`）、MCP 設定、および [awslabs/aidlc-workflows](https://github.com/awslabs/aidlc-workflows) は、使用する AI ツールに応じて下表のパスへ配置する（複数ツールをチーム内で併用する場合は両方置いても競合しない）。
 
 | 構成要素 | Claude Code | GitHub Copilot (VS Code / CLI) | Kiro (IDE / CLI) |
 | --- | --- | --- | --- |
-| **常時読込ルール（憲法）** | ルート `AGENTS.md` ＋ ルート `CLAUDE.md`（`@AGENTS.md` を記載） | ルート `AGENTS.md` ＋ `.github/copilot-instructions.md`（`AGENTS.md` への参照または同内容） | ルート `AGENTS.md` ＋ `.kiro/steering/angular12-rules.md` |
+| **常時読込ルール（憲法）** | ルート `AGENTS.md` ＋ ルート `CLAUDE.md`（`@AGENTS.md` を記載） | ルート `AGENTS.md` ＋ `.github/copilot-instructions.md`（`kit/configs/copilot-instructions.ng12.md` を配置） | ルート `AGENTS.md` ＋ `.kiro/steering/angular12-rules.md` |
 | **Agent Skills 配置先** | `.claude/skills/ng12-*/SKILL.md` | `.github/skills/ng12-*/SKILL.md` | `.kiro/skills/ng12-*/SKILL.md` |
 | **MCP サーバー設定ファイル** | ルート `.mcp.json` | `.vscode/mcp.json` | `.kiro/settings/mcp.json` |
 | **`aidlc-workflows` 導入コマンド** | `aidlc config --harness claude --project-dir .` | `aidlc config --harness copilot --project-dir .` | `aidlc config --harness kiro --project-dir .` |
@@ -29,10 +29,10 @@ MCP 設定を有効化する前に、ホスト（または DevContainer サン�
 ls -la graphify-out/graph.json
 graphify-mcp --help
 
-# 2. Angular CLI MCP ブリッジ方式の起動確認（Node 22/24 環境の npx で起動）
-# ※ Angular 12 ワークスペース内のローカル @angular/cli@12 に委譲されて失敗するのを防ぐため、
-#    --local-only と NG_DISABLE_VERSION_CHECK=true を必ず付与する（kit/configs/mcp/*.json 設定済み）
-NG_DISABLE_VERSION_CHECK=true npx -y @angular/cli@22 mcp --read-only --local-only --help
+# 2. Angular CLI MCP ブリッジ方式の起動確認（Node 22/24 環境の npx でピン留め版を起動）
+# ※ --read-only で変更系ツールを無効化し、--local-only で外部通信ツール（search_documentation 等）を
+#    無効化してオフライン／サンドボックス安全化する。NG_DISABLE_VERSION_CHECK=true でバージョン警告を抑止する。
+NG_DISABLE_VERSION_CHECK=true npx -y @angular/cli@22.2.7 mcp --read-only --local-only --help
 ```
 
 ### 2.2 AI エージェントに守らせる MCP 呼び出し順序（`AGENTS.md` で強制）
@@ -92,7 +92,7 @@ flowchart LR
 
 1. AI ツールのチャットで `/aidlc feature "装置制御ダッシュボード画面（REQ-DASH）の実装"` を開始する。
 2. `aidlc/spaces/default/memory/project.md` と `phases/construction.md` により、全ステージのエージェントに Angular 12 厳守ルールと `.ai-dlc/inputs/` 正本ルールが自動配信される。
-3. Inception フェーズでは `.ai-dlc/inputs/` の 5 種インプットと `aidlc:validate-inputs`（Gate 0）結果をそのまま設計契約として採用する。
+3. Inception フェーズでは `.ai-dlc/inputs/` の 6 種インプット（`device-model.yaml` を含む）と `aidlc:validate-inputs`（Gate 0）結果をそのまま設計契約として採用する。
 4. Construction フェーズの Stage 3.5 `code-generation` では、**`plan-approval-guard` フック** が働き、Skill `ng12-01` 相当の実装計画を人間が「Approve」するまで `src/` への書き込みが機械的にブロックされる。
 5. Stage 2.9 `delivery-planning` で設定する `Construction Verification Command` には以下を指定する：
    ```bash
@@ -102,7 +102,7 @@ flowchart LR
 
 ### モード B: `ai-dlc-sdk-angular` オーケストレーターによる非対話自律ループモード（定型画面の量産に推奨）
 
-1. `.github/skills/01〜05` を本キットの Angular 12 版 Skills 構成に差し替え（またはシンボリックリンク／コピーし）、`.ai-dlc/config/aidlc.config.yaml` に `aidlc.config.ng12.yaml` を適用する。
+1. `kit/install.sh` で `.github/skills/ng12-*/SKILL.md` を配置したうえで、`.ai-dlc/config/aidlc.config.yaml` の `skills:` に `aidlc.config.ng12.yaml` と同じ `ng12-01-*`〜`ng12-05-*` マッピングを設定する（ディレクトリ名と YAML frontmatter の `name:` を一致させたまま Agent Skills 仕様に準拠させる）。
 2. サンドボックス内でドライランを実行してプロンプト組み立てと Gate 0/1 を確認する：
    ```bash
    npm run aidlc:run -- --max-iterations 3 --dry-run

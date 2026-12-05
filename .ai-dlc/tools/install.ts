@@ -43,6 +43,7 @@ export const HARNESS_DEV_DEPENDENCIES = [
   'exceljs',
   'picomatch',
   'tsx',
+  'typescript',
   'vitest',
   'yaml',
   'zod',
