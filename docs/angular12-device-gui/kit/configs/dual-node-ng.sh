@@ -5,7 +5,7 @@
 # Usage:
 #   bash scripts/dual-node-ng.sh build --configuration production
 #   bash scripts/dual-node-ng.sh lint
-#   bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadlessCI
+#   bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadless
 #   bash scripts/dual-node-ng.sh serve --port 4200
 #
 # Configuration (first match wins):
@@ -64,7 +64,7 @@ if NODE_BIN_DIR="$(resolve_project_node_bin)"; then
 else
   NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
   if [[ "${NODE_MAJOR}" -ge 17 ]]; then
-    echo "[dual-node-ng] WARN: Node 14/16 not found (current: v$(node -v)). Applying --openssl-legacy-provider fallback." >&2
+    echo "[dual-node-ng] WARN: Node 14/16 not found (current: $(node -v)). Applying --openssl-legacy-provider fallback." >&2
     export NODE_OPTIONS="${NODE_OPTIONS:-} --openssl-legacy-provider"
   fi
 fi

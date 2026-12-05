@@ -65,11 +65,11 @@ sequenceDiagram
    - 環境変数 `PROJECT_NODE_BIN`（または `nvm` / `fnm` のパス）で `scripts/dual-node-ng.sh version` を実行し、Angular CLI `12.2.x` と Node `14.x` / `16.x` が表示されることを確認する。
 2. **`karma.conf.js` への `json-summary` レポーター追加（必須）**:
    - Angular 12 標準の `karma.conf.js` は HTML とコンソール要約しか出さず、Gate 3 が読む `coverage/<project>/coverage-summary.json` を出力しない。`karma.conf.js` の `coverageReporter.reporters` に `{ type: 'json-summary' }` を 1 行追加する（詳細は [第5章 §6](05-angular12-implementation-patterns.md)）。
-   - ヘッドレス実行用に `customLaunchers: { ChromeHeadlessCI: { base: 'ChromeHeadless', flags: ['--no-sandbox', '--disable-gpu'] } }` を定義しておく。
+   - サンドボックス内では `CHROME_BIN=/usr/local/bin/aidlc-chrome` が `--no-sandbox` を付与するため標準の `--browsers=ChromeHeadless` で動作する。サンドボックス外の CI 等で必要な場合は `customLaunchers: { ChromeHeadlessCI: { base: 'ChromeHeadless', flags: ['--no-sandbox', '--disable-gpu'] } }` を定義する。
 3. **既存テストのベースライン計測（Brownfield Test Baseline）**:
    ```bash
    bash scripts/dual-node-ng.sh build --configuration production
-   bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadlessCI
+   bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadless
    ```
    現時点での既存テスト件数・パス率・カバレッジ数値を控え、ここまでの環境設定のみを先にコミットする。
 
@@ -229,7 +229,7 @@ AI に **プロンプト 2-3**（Skill `ng12-02-dashboard-action-impl`）を実�
 | --- | --- | --- | --- |
 | **Gate 1**<br/>境界保護 | `npm run aidlc:guard` | 5 ゾーン違反 0 件、`node_modules` 改変なし | **[分類 B]** `immutable` ファイルを編集していた場合は自動 Revert されるため、`rebuildable` 側でアダプタを書くか既存公開 API に合わせる |
 | **Gate 2**<br/>本番ビルド & Lint | `bash scripts/dual-node-ng.sh build --configuration production`<br/>`bash scripts/dual-node-ng.sh lint` | エラー 0 件、バンドルサイズ予算内 | **[分類 R/D]** Angular 14+ 構文混入、`strictTemplates` 型不一致、未使用変数、SCSS トークン未定義の修正 |
-| **Gate 3**<br/>単体テスト & カバレッジ | `bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadlessCI` | 全 spec 合格、`coverage-summary.json` が閾値（Statements 80% / Branches 70% / Functions 80% / Lines 80%）以上 | **[分類 A/D]** 異常系分岐（400/503）や確認ダイアログキャンセル時の単体テスト追加、`OnPush` の変更検知反映漏れ修正 |
+| **Gate 3**<br/>単体テスト & カバレッジ | `bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadless` | 全 spec 合格、`coverage-summary.json` が閾値（Statements 80% / Branches 70% / Functions 80% / Lines 80%）以上 | **[分類 A/D]** 異常系分岐（400/503）や確認ダイアログキャンセル時の単体テスト追加、`OnPush` の変更検知反映漏れ修正 |
 | **Gate 4**<br/>最終品質ゲート | `npm run aidlc:gate -- --only subsystem` | ① Excel SHA-256 一致<br/>② AST 構造検査合格<br/>③ Playwright 全ケース PASS（Skip 0）<br/>④ 実行時 `aidlc-verified` 全記録<br/>⑤ **6 種ブラウザミューテーション検査で全 `expectedUi` アサーションがミュータントを殺傷** | **[分類 D/A/T]** 画面文言不一致・ペイロード不一致は実装側を修正。ミューテーション生存（`toBeVisible()` 等の弱い検証）は `toHaveText()` / `toHaveValue()` / `toBeDisabled()` へ厳密化（※期待値自体の変更は厳禁） |
 
 ### Step 4-3: Graphify コードグラフの増分更新

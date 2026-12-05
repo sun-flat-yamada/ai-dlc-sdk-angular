@@ -75,7 +75,7 @@ Claude Code・GitHub Copilot Chat・Kiro のいずれでもそのまま使用で
 1. `npm run aidlc:guard`
 2. `bash scripts/dual-node-ng.sh build --configuration production`
 3. `bash scripts/dual-node-ng.sh lint`
-4. `bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadlessCI`
+4. `bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadless`
 5. `npm run aidlc:gate -- --only subsystem`
 6. `graphify update .`
 ```

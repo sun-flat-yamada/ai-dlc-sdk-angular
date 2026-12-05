@@ -3,9 +3,17 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { allGatesPassed, freePort, mutationSurvivors, unverified } from '../gate-runner.js';
+import {
+  allGatesPassed,
+  freePort,
+  mutationSurvivors,
+  runGates,
+  unverified,
+} from '../gate-runner.js';
+import { parseConfig, resolvePaths } from '../lib/config.js';
 import { EVALUATED_ANNOTATION, KILLED_ANNOTATION, MUTANTS } from '../lib/mutants.js';
 import { analyzeGeneratedTests, analyzeTestFile } from '../lib/test-structure.js';
+import { renderFinalGateReport } from '../orchestrator.js';
 import {
   PlaywrightTestResult,
   parseBuildErrors,
@@ -296,5 +304,66 @@ describe('Disabled gates in allGatesPassed (issue #55)', () => {
     expect(allGatesPassed([mk('build', 'pass'), mk('lint', 'skipped')])).toBe(false);
     expect(allGatesPassed([mk('build', 'fail'), mk('lint', 'disabled')])).toBe(false);
     expect(allGatesPassed([mk('lint', 'disabled')])).toBe(false);
+  });
+
+  it('keeps disabled gates as disabled in dry-run and after an upstream failure (issue #62)', async () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'aidlc-disabled-gate-'));
+    try {
+      const paths = resolvePaths(tmp);
+      const config = parseConfig(`version: 1
+project: { name: t, angularProject: t }
+loop: { maxIterations: 1 }
+copilot: { command: copilot, args: [], promptTemplate: "" }
+gates:
+  build: { enabled: true, command: [echo, ok] }
+  lint: { enabled: false, command: [echo, lint] }
+  unit: { enabled: true, command: [echo, unit] }
+  subsystem: { enabled: true, command: [echo, sub], reportFile: r.json }
+qcd: { humanHourlyRate: 1, aiCreditUnitCost: 1 }
+`);
+      const dryResults = await runGates(paths, config, {
+        only: ['build', 'lint', 'unit'],
+        dryRun: true,
+      });
+      expect(dryResults.map((r) => [r.gate, r.status])).toEqual([
+        ['build', 'skipped'],
+        ['lint', 'disabled'],
+        ['unit', 'skipped'],
+      ]);
+
+      const blockedResults = await runGates(paths, config, {
+        only: ['inputs', 'build', 'lint'],
+        dryRun: true,
+      });
+      expect(blockedResults.map((r) => [r.gate, r.status])).toEqual([
+        ['inputs', 'fail'],
+        ['build', 'skipped'],
+        ['lint', 'disabled'],
+      ]);
+
+      const report = renderFinalGateReport({
+        runId: 'r1',
+        mode: 'full-loop',
+        baseline: 'HEAD',
+        startedAt: '2026-01-01T00:00:00Z',
+        dryRun: true,
+        maxIterations: 1,
+        result: 'exhausted',
+        iterations: [
+          {
+            index: 1,
+            startedAt: '2026-01-01T00:00:00Z',
+            passed: false,
+            copilotCalls: [],
+            gates: blockedResults,
+          },
+        ],
+        postProcess: [],
+      });
+      expect(report).toContain('➖ Disabled in aidlc.config.yaml');
+      expect(report).toContain('⏭ Skipped: gate "inputs" failed');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

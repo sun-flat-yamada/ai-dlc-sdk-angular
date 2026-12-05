@@ -594,6 +594,16 @@ export async function runGates(
   if (!options.dryRun) options.dependencies?.clearCaches();
   for (const name of GATE_ORDER) {
     if (!selected.includes(name)) continue;
+    const enabled =
+      name === 'inputs' ||
+      name === 'boundary' ||
+      (name === 'subsystem' ? config.gates.subsystem.enabled : config.gates[name].enabled);
+    if (!enabled) {
+      const result = disabled(name, 'Disabled in aidlc.config.yaml');
+      log.info(`[${result.status.toUpperCase()}] ${name}: ${result.summary}`);
+      results.push(result);
+      continue;
+    }
     if (blocked) {
       results.push(skipped(name, `Skipped: gate "${blocked}" failed`));
       continue;
@@ -613,10 +623,6 @@ export async function runGates(
       ).gate;
     } else if (options.dryRun) {
       result = skipped(name, 'Skipped: dry-run');
-    } else if (name !== 'subsystem' && !config.gates[name].enabled) {
-      result = disabled(name, 'Disabled in aidlc.config.yaml');
-    } else if (name === 'subsystem' && !config.gates.subsystem.enabled) {
-      result = disabled(name, 'Disabled in aidlc.config.yaml');
     } else {
       log.step(`Gate: ${name}`);
       const echo = options.echo ?? false;

@@ -37,7 +37,7 @@ description: "Diagnose failing quality gates (Gate 1 boundary, Gate 2 Angular 12
    npm run aidlc:guard
    bash scripts/dual-node-ng.sh build --configuration production
    bash scripts/dual-node-ng.sh lint
-   bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadlessCI
+   bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadless
    npm run aidlc:gate -- --only subsystem
    graphify update .
    ```

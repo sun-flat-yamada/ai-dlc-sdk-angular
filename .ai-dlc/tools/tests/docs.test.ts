@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -179,6 +180,70 @@ describe('Angular 12 device-control GUI guide & kit', () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
       rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps kit MCP configs valid and pinned to package.json @angular/cli, and prefers Node 14 in dual-node-ng.sh (issue #64)', () => {
+    const pkg = JSON.parse(read('package.json')) as { devDependencies: Record<string, string> };
+    const cliVersion = pkg.devDependencies['@angular/cli']!.replace(/^[^0-9]*/, '');
+    for (const relMcp of [
+      'configs/mcp/claude-mcp.json',
+      'configs/mcp/kiro-mcp.json',
+      'configs/mcp/vscode-mcp.json',
+    ]) {
+      const cfg = JSON.parse(readFileSync(path.join(kitRoot, relMcp), 'utf8')) as {
+        mcpServers?: Record<string, { args?: string[] }>;
+        servers?: Record<string, { type?: string; args?: string[] }>;
+      };
+      const servers = cfg.mcpServers ?? cfg.servers;
+      expect(servers).toBeDefined();
+      expect(servers?.['angular-cli']?.args).toContain(`@angular/cli@${cliVersion}`);
+      if (relMcp.endsWith('vscode-mcp.json')) {
+        expect(cfg.servers?.['graphify']?.type).toBe('stdio');
+        expect(cfg.servers?.['graphify']?.args).toContain(
+          '${workspaceFolder}/graphify-out/graph.json',
+        );
+        expect(cfg.servers?.['angular-cli']?.type).toBe('stdio');
+      }
+    }
+
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'aidlc-dual-node-'));
+    try {
+      mkdirSync(path.join(tmp, 'scripts'), { recursive: true });
+      mkdirSync(path.join(tmp, 'node_modules/.bin'), { recursive: true });
+      cpSync(
+        path.join(kitRoot, 'configs/dual-node-ng.sh'),
+        path.join(tmp, 'scripts/dual-node-ng.sh'),
+      );
+      chmodSync(path.join(tmp, 'scripts/dual-node-ng.sh'), 0o755);
+
+      const nvmDir = path.join(tmp, 'nvm');
+      for (const ver of ['v14.21.3', 'v16.20.2']) {
+        const bin = path.join(nvmDir, 'versions/node', ver, 'bin');
+        mkdirSync(bin, { recursive: true });
+        writeFileSync(path.join(bin, 'node'), `#!/usr/bin/env bash\necho "${ver}"\n`, 'utf8');
+        chmodSync(path.join(bin, 'node'), 0o755);
+      }
+      writeFileSync(
+        path.join(tmp, 'node_modules/.bin/ng'),
+        '#!/usr/bin/env bash\necho "node=$(command -v node) args=$*"\n',
+        'utf8',
+      );
+      chmodSync(path.join(tmp, 'node_modules/.bin/ng'), 0o755);
+
+      const res = spawnSync('bash', [path.join(tmp, 'scripts/dual-node-ng.sh'), 'version'], {
+        cwd: tmp,
+        encoding: 'utf8',
+        env: { PATH: process.env['PATH'] ?? '', HOME: tmp, NVM_DIR: nvmDir },
+      });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('v14.21.3/bin/node');
+
+      // Warning fallback must not emit double "vv" prefix
+      const scriptText = readFileSync(path.join(kitRoot, 'configs/dual-node-ng.sh'), 'utf8');
+      expect(scriptText).not.toContain('v$(node -v)');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
     }
   });
 });

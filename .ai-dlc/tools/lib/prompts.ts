@@ -200,16 +200,21 @@ ${GUARDRAILS}
 `;
 }
 
+export function resolveReverseDocTemplatesDir(paths: AidlcPaths, config: AidlcConfig): string {
+  const skills = config.skills ?? SKILLS;
+  const customTemplates = path.join(paths.skills, skills.reverseDoc, 'templates');
+  return existsSync(customTemplates)
+    ? customTemplates
+    : path.join(paths.skills, SKILLS.reverseDoc, 'templates');
+}
+
 export function buildReverseDocPrompt(
   paths: AidlcPaths,
   config: AidlcConfig,
   factsFile: string,
 ): string {
   const skills = config.skills ?? SKILLS;
-  const customTemplates = path.join(paths.skills, skills.reverseDoc, 'templates');
-  const templatesDir = existsSync(customTemplates)
-    ? customTemplates
-    : path.join(paths.skills, SKILLS.reverseDoc, 'templates');
+  const templatesDir = resolveReverseDocTemplatesDir(paths, config);
   return `# AI-DLC task — reverse-generate design documents
 
 Apply ${skillRef(paths, skills.reverseDoc)}. Read it completely first.

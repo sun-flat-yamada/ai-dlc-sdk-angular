@@ -72,7 +72,7 @@ description: "Implement Angular 12 (NgModule, OnPush, RxJS BehaviorSubject/exhau
 npm run aidlc:guard
 bash scripts/dual-node-ng.sh build --configuration production
 bash scripts/dual-node-ng.sh lint
-bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadlessCI
+bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadless
 npx playwright test --config .ai-dlc/tools/playwright.subsystem.config.ts
 graphify update .
 ```

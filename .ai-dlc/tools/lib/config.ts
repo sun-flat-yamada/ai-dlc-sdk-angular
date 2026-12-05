@@ -6,6 +6,12 @@ import { z } from 'zod';
 /** A command line as an argument vector. The first element is the executable. */
 const commandSchema = z.array(z.string().min(1)).min(1);
 
+/** Single directory name under `.github/skills/` (no path separators or `..`). */
+const skillNameSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'skill name must be a single directory name')
+  .refine((s) => !s.includes('..'), 'skill name must not contain ".."');
+
 /**
  * Which Node.js a gate command needs (lib/toolchain.ts). `project`: the Node first on PATH (the
  * project Node of an old Angular). `harness`: the harness's own Node; a leading `node` or Node shim
@@ -173,12 +179,12 @@ export const configSchema = z.object({
   /** Skill directory names under `.github/skills/`. Override for alternative skill sets (e.g. ng12-*). */
   skills: z
     .object({
-      context: z.string().min(1).default('01-context-and-boundary'),
-      implement: z.string().min(1).default('02-angular-panel-impl'),
-      gate: z.string().min(1).default('03-excel-subsystem-gate'),
-      fix: z.string().min(1).default('04-self-healing-fix'),
-      reverseDoc: z.string().min(1).default('05-reverse-spec-doc'),
-      qcd: z.string().min(1).default('06-qcd-benchmark'),
+      context: skillNameSchema.default('01-context-and-boundary'),
+      implement: skillNameSchema.default('02-angular-panel-impl'),
+      gate: skillNameSchema.default('03-excel-subsystem-gate'),
+      fix: skillNameSchema.default('04-self-healing-fix'),
+      reverseDoc: skillNameSchema.default('05-reverse-spec-doc'),
+      qcd: skillNameSchema.default('06-qcd-benchmark'),
     })
     .prefault({}),
 });

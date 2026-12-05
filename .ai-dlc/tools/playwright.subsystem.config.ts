@@ -12,12 +12,22 @@ import { defineConfig, devices } from '@playwright/test';
  * passes a free port of its own through AIDLC_SUBSYSTEM_PORT. An existing server is never reused:
  * the gate must test the working tree, not whatever is already listening on the port (issue #17).
  */
+/** Resolves the Angular dev server command for Gate 4 (explicit env override > dual-node wrapper > npx ng). */
+export function resolveServeCommand(
+  rootDir: string,
+  serverPort: number,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const explicit = env['AIDLC_SERVE_COMMAND']?.trim();
+  if (explicit) return explicit;
+  return existsSync(path.join(rootDir, 'scripts', 'dual-node-ng.sh'))
+    ? `bash scripts/dual-node-ng.sh serve --port ${serverPort}`
+    : `npx ng serve --port ${serverPort}`;
+}
+
 const port = Number(process.env['AIDLC_SUBSYSTEM_PORT'] ?? 4310);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const defaultServeCommand = existsSync(path.join(repoRoot, 'scripts', 'dual-node-ng.sh'))
-  ? `bash scripts/dual-node-ng.sh serve --port ${port}`
-  : `npx ng serve --port ${port}`;
-const serveCommand = process.env['AIDLC_SERVE_COMMAND']?.trim() || defaultServeCommand;
+const serveCommand = resolveServeCommand(repoRoot, port);
 const device = {
   ...devices['Desktop Chrome'],
   viewport: { width: 800, height: 480 },

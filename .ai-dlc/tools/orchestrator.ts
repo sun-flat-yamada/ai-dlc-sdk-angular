@@ -45,6 +45,7 @@ import {
   buildImplementPrompt,
   buildQcdPrompt,
   buildReverseDocPrompt,
+  resolveReverseDocTemplatesDir,
 } from './lib/prompts.js';
 import { collectFacts } from './lib/reverse-doc-facts.js';
 import { renderReverseDocs } from './lib/reverse-doc-render.js';
@@ -282,7 +283,14 @@ export function renderFinalGateReport(run: RunRecord): string {
     const cell = (name: (typeof gateNames)[number]) => {
       const g = it.gates.find((x) => x.gate === name);
       if (!g) return '—';
-      const icon = g.status === 'pass' ? '✅' : g.status === 'fail' ? '❌' : '⏭';
+      const icon =
+        g.status === 'pass'
+          ? '✅'
+          : g.status === 'fail'
+            ? '❌'
+            : g.status === 'disabled'
+              ? '➖'
+              : '⏭';
       return `${icon} ${g.summary.replace(/\|/g, '\\|')}`;
     };
     lines.push(`| ${it.index} | ${gateNames.map(cell).join(' | ')} |`);
@@ -369,10 +377,7 @@ async function postProcess(
     ? renderBindingMatrix(input.bindings, input.operations).replace(/^# .*\n/, '')
     : '_(ui-bindings.yaml not available)_';
   const skills = config.skills ?? SKILLS;
-  const customTemplates = path.join(paths.skills, skills.reverseDoc, 'templates');
-  const templatesDir = existsSync(customTemplates)
-    ? customTemplates
-    : path.join(paths.skills, SKILLS.reverseDoc, 'templates');
+  const templatesDir = resolveReverseDocTemplatesDir(paths, config);
   const docs = renderReverseDocs(templatesDir, paths.outputs.reverseDocs, facts, gateStatus, {
     bindingMatrix,
   });
