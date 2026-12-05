@@ -1,6 +1,6 @@
 # OpenAPI たたき台サンプル（`x-draft-source` と `x-review` 付き）
 #
-# `aidlc:check-openapi` を実行すると、`x-review` の 2 件がエラーとして検出され、
+# `aidlc:check-openapi` を実行すると、`x-review` の 3 件がエラーとして検出され、
 # 安全に関わる項目（safety: true）を先頭に並べた `openapi-review.md` が生成される。
 openapi: 3.1.1
 info:

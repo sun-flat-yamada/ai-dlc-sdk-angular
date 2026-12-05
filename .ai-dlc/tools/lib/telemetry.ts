@@ -35,7 +35,7 @@ export interface CopilotCallRecord {
 }
 
 export type GateName = 'inputs' | 'boundary' | 'build' | 'lint' | 'unit' | 'subsystem';
-export type GateStatus = 'pass' | 'fail' | 'skipped';
+export type GateStatus = 'pass' | 'fail' | 'skipped' | 'disabled';
 
 export interface GateFailure {
   /** Short location such as `src/app/x.ts:12` or a test title. */

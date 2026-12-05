@@ -180,7 +180,7 @@ export async function validateEnvironment(
   } catch (e) {
     add('boundary-policy.yaml', false, (e as Error).message);
   }
-  for (const skill of Object.values(SKILLS)) {
+  for (const skill of Object.values(config.skills ?? SKILLS)) {
     const file = path.join(paths.skills, skill, 'SKILL.md');
     add(`Skill ${skill}`, existsSync(file), rel(paths.root, file));
   }
@@ -368,15 +368,14 @@ async function postProcess(
   const bindingMatrix = input.bindings
     ? renderBindingMatrix(input.bindings, input.operations).replace(/^# .*\n/, '')
     : '_(ui-bindings.yaml not available)_';
-  const docs = renderReverseDocs(
-    path.join(paths.skills, SKILLS.reverseDoc, 'templates'),
-    paths.outputs.reverseDocs,
-    facts,
-    gateStatus,
-    {
-      bindingMatrix,
-    },
-  );
+  const skills = config.skills ?? SKILLS;
+  const customTemplates = path.join(paths.skills, skills.reverseDoc, 'templates');
+  const templatesDir = existsSync(customTemplates)
+    ? customTemplates
+    : path.join(paths.skills, SKILLS.reverseDoc, 'templates');
+  const docs = renderReverseDocs(templatesDir, paths.outputs.reverseDocs, facts, gateStatus, {
+    bindingMatrix,
+  });
   log.info(`Reverse docs (facts pre-filled): ${docs.map((d) => rel(paths.root, d)).join(', ')}`);
   run.postProcess.push(
     await guardedCall(
@@ -385,7 +384,7 @@ async function postProcess(
       {
         id: 'post-reverse-doc',
         phase: 'reverse-doc',
-        skills: [SKILLS.reverseDoc],
+        skills: [skills.reverseDoc],
         prompt: buildReverseDocPrompt(paths, config, factsFile),
         workDir,
         dryRun,
@@ -414,7 +413,7 @@ async function postProcess(
       {
         id: 'post-qcd',
         phase: 'qcd',
-        skills: [SKILLS.qcd],
+        skills: [skills.qcd],
         prompt: buildQcdPrompt(paths, config, md),
         workDir,
         dryRun,
@@ -515,11 +514,12 @@ export async function runFullLoop(
         caseCount: cases.cases.length,
       };
       const iterDir = path.join(workDir, `iter-${i}`);
+      const skills = config.skills ?? SKILLS;
       iteration.copilotCalls.push(
         await callCopilot(paths, config, {
           id: i === 1 ? 'implement' : 'fix',
           phase: i === 1 ? 'implement' : 'fix',
-          skills: i === 1 ? [SKILLS.context, SKILLS.gate, SKILLS.implement] : [SKILLS.fix],
+          skills: i === 1 ? [skills.context, skills.gate, skills.implement] : [skills.fix],
           prompt: i === 1 ? buildImplementPrompt(ctx) : buildFixPrompt(ctx, previous),
           workDir: iterDir,
           dryRun: options.dryRun,

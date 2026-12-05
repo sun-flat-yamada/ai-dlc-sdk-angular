@@ -17,9 +17,11 @@ import {
   parseLintErrors,
 } from '../lib/output-parsers.js';
 import { harnessCommand, projectNodeActive } from '../lib/toolchain.js';
-import { toolchainSection } from '../lib/prompts.js';
+import { buildImplementPrompt, toolchainSection } from '../lib/prompts.js';
+import { loadBoundaryPolicy } from '../lib/boundary.js';
 import { gateCommand } from '../gate-runner.js';
 import {
+  HARNESS_DEV_DEPENDENCIES,
   configureGates,
   mergePackageJson,
   planInstall,
@@ -74,6 +76,7 @@ describe('Angular version detection', () => {
     expect(satisfies(parseVersion('24.15.0')!, '^22.22.3 || ^24.15.0 || >=26.0.0')).toBe(true);
     expect(minVersion('~12.2.0')).toEqual([12, 2, 0]);
     expect(minVersion('^12.2.17')).toEqual([12, 2, 17]);
+    expect(minVersion('>12.0.0')).toEqual([12, 0, 1]);
     expect(recommendNode('^12.14.0 || ^14.15.0')).toBe('14');
     expect(recommendNode('^16.14.0 || ^18.10.0')).toBe('18');
   });
@@ -349,5 +352,36 @@ describe('installing into an older Angular workspace', () => {
     expect(
       readFileSync(path.join(REPO_ROOT, '.devcontainer/install-project-node.sh'), 'utf8'),
     ).toContain('sha256sum -c');
+  });
+
+  it('includes typescript in isolated harness dependencies and honors config.skills & device-model prompts (issues #56, #57, #58)', () => {
+    expect(HARNESS_DEV_DEPENDENCIES).toContain('typescript');
+    const ng12Config = parseConfig(
+      readFileSync(
+        path.join(REPO_ROOT, 'docs/angular12-device-gui/kit/configs/aidlc.config.ng12.yaml'),
+        'utf8',
+      ),
+    );
+    expect(ng12Config.skills.implement).toBe('ng12-02-dashboard-action-impl');
+    expect(ng12Config.gates.subsystem.node).toBe('harness');
+
+    const repo = tempRepo();
+    cleanup = repo.cleanup;
+    angular12(repo.dir);
+    write(repo.dir, '.ai-dlc/inputs/device-model/device-model.yaml', 'version: 1\n');
+    const paths = resolvePaths(repo.dir);
+    const policy = loadBoundaryPolicy(path.join(REPO_ROOT, '.ai-dlc/config/boundary-policy.yaml'));
+    const prompt = buildImplementPrompt({
+      paths,
+      config: ng12Config,
+      policy,
+      iteration: 1,
+      maxIterations: 3,
+      caseCount: 1,
+    });
+    expect(prompt).toContain('ng12-01-context-and-boundary');
+    expect(prompt).toContain('ng12-02-dashboard-action-impl');
+    expect(prompt).toContain('device-model.yaml');
+    expect(prompt).toContain('safety-matrix.md');
   });
 });

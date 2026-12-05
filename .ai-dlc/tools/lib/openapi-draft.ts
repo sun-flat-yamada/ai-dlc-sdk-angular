@@ -113,12 +113,12 @@ export function requiredOf(doc: unknown, schema: JsonSchema | undefined): string
   return [...(s?.required ?? []), ...(s?.allOf ?? []).flatMap((p) => requiredOf(doc, p))];
 }
 
-/** Checks that `$.a.b` exists in the schema. Returns undefined when it cannot be decided. */
-export function schemaHasPath(
+/** Resolves the JsonSchema at `$.a.b`. Returns `false` if missing, or `undefined` if untyped. */
+export function schemaAtPath(
   doc: unknown,
   schema: JsonSchema | undefined,
   jsonPath: string,
-): boolean | undefined {
+): JsonSchema | false | undefined {
   const parts = jsonPath
     .replace(/^\$\.?/, '')
     .split('.')
@@ -132,7 +132,18 @@ export function schemaHasPath(
     if (!next) return false;
     current = resolveRef(doc, next);
   }
-  return true;
+  return current;
+}
+
+/** Checks that `$.a.b` exists in the schema. Returns undefined when it cannot be decided. */
+export function schemaHasPath(
+  doc: unknown,
+  schema: JsonSchema | undefined,
+  jsonPath: string,
+): boolean | undefined {
+  const resolved = schemaAtPath(doc, schema, jsonPath);
+  if (resolved === false) return false;
+  return resolved ? true : undefined;
 }
 
 /** Path part of an OpenAPI server URL (`/api/v1`, `https://host/api/v1`); '' when absent. */

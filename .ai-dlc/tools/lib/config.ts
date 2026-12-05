@@ -170,6 +170,17 @@ export const configSchema = z.object({
       })
       .default({ inputPreparation: 0, review: 0, other: 0 }),
   }),
+  /** Skill directory names under `.github/skills/`. Override for alternative skill sets (e.g. ng12-*). */
+  skills: z
+    .object({
+      context: z.string().min(1).default('01-context-and-boundary'),
+      implement: z.string().min(1).default('02-angular-panel-impl'),
+      gate: z.string().min(1).default('03-excel-subsystem-gate'),
+      fix: z.string().min(1).default('04-self-healing-fix'),
+      reverseDoc: z.string().min(1).default('05-reverse-spec-doc'),
+      qcd: z.string().min(1).default('06-qcd-benchmark'),
+    })
+    .prefault({}),
 });
 
 export type AidlcConfig = z.infer<typeof configSchema>;

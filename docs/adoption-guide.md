@@ -2,9 +2,9 @@
 
 ## 1. Install into your repository
 
-The installer is the one harness command that runs on the host: it only copies files, executes no
-project code, and is how the sandbox gets into your repository. Install the SDK's own dependencies
-without running their install scripts:
+The installer (`aidlc:install`) and the read-only environment inspector (`aidlc:env`) are the only
+harness commands that run on the host: they execute no project code, and `aidlc:install` is how the
+sandbox gets into your repository. Install the SDK's own dependencies without running their install scripts:
 
 ```bash
 git clone https://github.com/sun-flat-yamada/ai-dlc-sdk-angular.git
@@ -104,6 +104,13 @@ Notes:
 - The host launcher (`npm run sandbox`) still needs Node.js 22.18+ on the host. If the host's default
   Node is the project's old one, start the launcher with a newer Node (nvm, volta or fnm) for that command.
 - A Protractor or TSLint setup is kept as it is: the loop does not migrate the toolchain inside a feature.
+
+### Choosing between the standard SDK and the Angular 12 device-control GUI kit
+
+| Scenario | Recommended starting point |
+| --- | --- |
+| Standard Angular 12–21 repository using the default autonomous loop | Follow steps 1–4 above (`npm run aidlc:install` adapts Node, Karma/Jest, and prompts automatically). |
+| Brownfield Angular 12 industrial / embedded device-control GUI needing reverse-spec, OpenAPI drafting (`x-review`), `device-model.yaml` 4-level safety checks, local simulator / HIL, and Angular 12 dedicated skills (`ng12-00`–`ng12-07`) + MCP | Also follow the [Angular 12 Device-Control GUI Guide & Kit (Japanese)](angular12-device-gui/README.md) and install the kit with `bash docs/angular12-device-gui/kit/install.sh <target> --host claude,copilot,kiro`. |
 
 ## Troubleshooting
 

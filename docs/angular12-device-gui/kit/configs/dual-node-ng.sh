@@ -9,9 +9,9 @@
 #   bash scripts/dual-node-ng.sh serve --port 4200
 #
 # Configuration (first match wins):
-#   1. PROJECT_NODE_BIN=/path/to/node-v16/bin   (explicit directory containing `node` and `npm`)
-#   2. /opt/node-v16/bin or /opt/node-v14/bin   (DevContainer / Docker pre-installed runtime)
-#   3. fnm / nvm installed Node 16 or Node 14
+#   1. PROJECT_NODE_BIN=/path/to/node-v14/bin   (explicit directory containing `node` and `npm`)
+#   2. /opt/project-node/bin, /opt/node-v14/bin, /opt/node-v16/bin (DevContainer / Docker pre-installed)
+#   3. nvm / fnm installed Node 14 (preferred for Angular 12: ^12.14.0 || ^14.15.0) or Node 16
 #   4. Fallback: current `node` with NODE_OPTIONS=--openssl-legacy-provider (Node 18/20 emergency fallback)
 
 set -euo pipefail
@@ -25,7 +25,7 @@ resolve_project_node_bin() {
     return 0
   fi
 
-  for candidate in /opt/project-node/bin /opt/node-v16/bin /opt/node-v14/bin; do
+  for candidate in /opt/project-node/bin /opt/node-v14/bin /opt/node-v16/bin; do
     if [[ -x "${candidate}/node" ]]; then
       printf '%s\n' "${candidate}"
       return 0
@@ -34,20 +34,24 @@ resolve_project_node_bin() {
 
   if [[ -n "${NVM_DIR:-}" && -d "${NVM_DIR}/versions/node" ]]; then
     local nvm_match
-    nvm_match="$(find "${NVM_DIR}/versions/node" -maxdepth 1 -type d \( -name 'v16.*' -o -name 'v14.*' \) | sort -V | tail -n 1)"
-    if [[ -n "${nvm_match}" && -x "${nvm_match}/bin/node" ]]; then
-      printf '%s\n' "${nvm_match}/bin"
-      return 0
-    fi
+    for pattern in 'v14.*' 'v16.*'; do
+      nvm_match="$(find "${NVM_DIR}/versions/node" -maxdepth 1 -type d -name "${pattern}" | sort -V | tail -n 1)"
+      if [[ -n "${nvm_match}" && -x "${nvm_match}/bin/node" ]]; then
+        printf '%s\n' "${nvm_match}/bin"
+        return 0
+      fi
+    done
   fi
 
   if [[ -d "${HOME}/.local/share/fnm/node-versions" ]]; then
     local fnm_match
-    fnm_match="$(find "${HOME}/.local/share/fnm/node-versions" -maxdepth 1 -type d \( -name 'v16.*' -o -name 'v14.*' \) | sort -V | tail -n 1)"
-    if [[ -n "${fnm_match}" && -x "${fnm_match}/installation/bin/node" ]]; then
-      printf '%s\n' "${fnm_match}/installation/bin"
-      return 0
-    fi
+    for pattern in 'v14.*' 'v16.*'; do
+      fnm_match="$(find "${HOME}/.local/share/fnm/node-versions" -maxdepth 1 -type d -name "${pattern}" | sort -V | tail -n 1)"
+      if [[ -n "${fnm_match}" && -x "${fnm_match}/installation/bin/node" ]]; then
+        printf '%s\n' "${fnm_match}/installation/bin"
+        return 0
+      fi
+    done
   fi
 
   return 1

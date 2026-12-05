@@ -8,7 +8,7 @@ AI エージェントに「デザイン HTML で提供されたダッシュボ�
 
 ## 1. インプットの全体像と責任分界（Human vs. AI vs. Tool）
 
-インプットは、**「プロジェクト初回に 1 度だけ整備する既存コードベース参照知識（4 種）」** と、**「開発する画面・機能ごとに人間が用意して凍結する案件インプット（5 種＋任意 1 種）」** の 2 層に分かれる。
+インプットは、**「プロジェクト初回に 1 度だけ整備する既存コードベース参照知識（4 種）」** と、**「開発する画面・機能ごとに人間が用意して凍結する案件インプット（6 種＋任意 1 種）」** の 2 層に分かれる。
 
 ### 1.1 誰が何を作るか（責任分界マトリクス）
 
@@ -16,10 +16,11 @@ AI エージェントに「デザイン HTML で提供されたダッシュボ�
 | --- | --- | --- | --- | --- |
 | **案件インプット 1**<br/>機能・安全要件 | `.ai-dlc/inputs/requirements/REQ-<領域>-<機能>.md` | **人間**（PdM / 装置システム設計者） | ドラフト整形のみ可。要件の採否・インターロック条件は人間が確定 | 安全条件（運転中の設定変更禁止等）の実装漏れ |
 | **案件インプット 2**<br/>デザイン HTML / CSS | `.ai-dlc/inputs/ui-design/<screen>.html`<br/>`.ai-dlc/inputs/ui-design/<screen>.css` | **人間**（UI デザイナー＋フロント担当が `data-ui-id` を確定） | 素の HTML への `data-ui-id` 付与案作成は AI 補助可（プロンプト有）。最終確認は人間 | セレクタ不一致、文言の勝手な言い換え、レイアウト崩れ |
-| **案件インプット 3**<br/>REST API 仕様 | `.ai-dlc/inputs/api-specs/<api>.openapi.yaml` | **人間**（ファームウェア / バックエンド設計者） | 既存コードや C/Java 実装からの逆抽出補助は可。契約確定は人間 | URL パス・HTTP メソッド・リクエスト項目名・400/409/503 形式の不一致 |
-| **案件インプット 4**<br/>UI ⇄ API ⇄ 状態契約 | `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml` | **人間**（フロント設計者） | HTML と OpenAPI からの初期ドラフト生成は AI 補助可。状態遷移とエラー処理は人間が確定 | 「どのボタンで何を呼び、エラー時にどの状態へ戻るか」を AI が推測して破綻 |
-| **案件インプット 5**<br/>サブシステムテスト仕様 | `.ai-dlc/inputs/subsystem-tests/ST-<領域>-<機能>.xlsx` | **人間**（QA / テスト設計者）<br/>※ **AI による編集・生成は厳禁** | **不可**（AI の自己採点を防ぐ独立した受入基準であるため、必ず人間が作成する） | AI の実装バグに合わせてテスト側が甘くなり、欠陥が流出する |
-| **案件インプット 6**<br/>人間実績（任意） | `.ai-dlc/inputs/human-baseline/human-qcd.json` | **人間**（PM / リーダー） | 不可 | QCD 定量比較レポートが算出不可になるのみ（開発自体は進行可） |
+| **案件インプット 3**<br/>REST API 仕様 | `.ai-dlc/inputs/api-specs/<api>.openapi.yaml` | **人間**（ファームウェア / バックエンド設計者） | Skill `ng12-06` によるたたき台抽出補助可（未確認は `x-review` で保留）。契約確定は人間 | URL パス・HTTP メソッド・リクエスト項目名・400/409/503 形式の不一致 |
+| **案件インプット 4**<br/>装置状態・安全不変条件 | `.ai-dlc/inputs/device-model/device-model.yaml` | **人間**（制御・安全設計者） | Skill `ng12-07` で下書き補助可（未決は `UNKNOWN`）。安全ルール `SAF-*`・`allowedIn`・`staleAfter` は人間が確定 | インターロック漏れ、通信途絶中の誤送信、非常停止のブロック |
+| **案件インプット 5**<br/>UI ⇄ API ⇄ 状態契約 | `.ai-dlc/inputs/ui-bindings/ui-bindings.yaml` | **人間**（フロント設計者） | HTML と OpenAPI からの初期ドラフト生成は AI 補助可。状態遷移とエラー処理は人間が確定 | 「どのボタンで何を呼び、エラー時にどの状態へ戻るか」を AI が推測して破綻 |
+| **案件インプット 6**<br/>サブシステムテスト仕様 | `.ai-dlc/inputs/subsystem-tests/ST-<領域>-<機能>.xlsx` | **人間**（QA / テスト設計者）<br/>※ **AI による編集・生成は厳禁** | **不可**（AI の自己採点を防ぐ独立した受入基準であるため、必ず人間が作成する） | AI の実装バグに合わせてテスト側が甘くなり、欠陥が流出する |
+| **案件インプット 7**<br/>人間実績（任意） | `.ai-dlc/inputs/human-baseline/human-qcd.json` | **人間**（PM / リーダー） | 不可 | QCD 定量比較レポートが算出不可になるのみ（開発自体は進行可） |
 | **参照知識 1〜4**<br/>既存資産カタログ | `.ai-dlc/references/*.md`（4 ファイル） | **人間承認**（アーキテクト） | Phase 1 で AI（`reverse-spec-flow` / `graphify` / Skill `ng12-00`）が自動抽出し、人間がレビュー確定 | 既存の `ApiClientService` を無視して生 `HttpClient` を直叩きする、Angular 22 構文を書く等 |
 
 ---
@@ -206,24 +207,24 @@ QA 担当者または装置仕様設計者が作成する **人間主導の最�
 | `優先度` / `Priority` | 任意 | `High` / `Medium` / `Low` | `High` |
 | `前提条件` / `Preconditions` | 任意 | 画面遷移前や装置状態の前提 | `装置が停止中（stopped）、インターロック解除状態であること` |
 | `機器初期状態` / `Initial Device State` | 任意 | `key=value`（改行区切り） | `operable=true` |
-| `API応答(モック)` / `API Responses` | 必須 | 1 行 1 応答、呼び出し順に `METHOD /api/v1/path -> STATUS {JSON}` | `GET /api/v1/dashboard/summary -> 200 {"runState":"stopped","interlockLocked":false,"chamberTempC":25.0,"targetTempC":80.0,"activeAlarms":[]}`<br/>`POST /api/v1/device/actions -> 200 {"runState":"running","acceptedAt":"2026-12-01T00:00:00Z"}` |
+| `API応答(モック)` / `API Responses` | 必須 | 1 行 1 応答、呼び出し順に `METHOD /api/v1/path -> STATUS {JSON}` | `GET /api/v1/dashboard/summary -> 200 {"runState":"stopped","interlockLocked":false,"chamberTempC":25.0,"targetTempC":80.0,"activeAlarms":[]}`<br/>`POST /api/v1/device/commands/start -> 202 {"commandId":"cmd-1","runState":"preparing","acceptedAt":"2026-12-01T00:00:00Z"}` |
 | `操作手順` / `Steps` | 必須 | 番号付き手順。画面要素は必ず **`@<ui-id>`** で参照 | `1. /dashboard を開く`<br/>`2. @start-button を押す` |
 | `期待画面表示` / `Expected UI` | 必須 | 1 行 1 検証項目。要素を **`@<ui-id>`** で指定し、具体的な表示文字列や活性/非活性を明記（※ ミューテーション検査で検証される） | `@run-state-badge に「運転中」と表示される`<br/>`@status-message に「運転を開始しました」と表示される`<br/>`@start-button が無効化（disabled）されている` |
 | `期待CSS状態` / `Expected CSS` | 任意 | `@<ui-id> { css-prop: computed-value }` | `@run-state-led { background-color: rgb(22, 163, 74) }` |
-| `期待APIリクエスト` / `Expected API Request` | 任意 | 送信されたことを検証する場合は `METHOD /api/v1/path {期待JSON部分一致}` | `POST /api/v1/device/actions {"action":"start"}` |
+| `期待APIリクエスト` / `Expected API Request` | 任意 | 送信されたことを検証する場合は `METHOD /api/v1/path {期待JSON部分一致}` | `POST /api/v1/device/commands/start {}` |
 | `要件ID` / `Requirement ID` | 必須 | カンマまたは改行区切りの `REQ-*` ID | `REQ-DASH-003, REQ-DASH-004` |
 | `備考` / `Notes` | 任意 | 補足事項（送信されないことの確認注記など） | `二重送信防止のため実行中はボタン非活性` |
 
 #### 装置制御テストケース設計で必ず網羅すべき 8 パターン
 
 1. **初期表示正常系**: 現在値・運転状態バッジ・目標値初期値が API 応答通りに表示されること。
-2. **アクション正常系（即時実行）**: 運転開始（`POST /device/actions {"action":"start"}`）送信後、状態表示と完了メッセージが更新されること。
-3. **危険アクション確認モーダル系**: 停止ボタン押下で確認モーダルが開き、「キャンセル」では API が **送信されないこと**、「停止を実行」押下で初めて `{"action":"stop"}` が送信されること。
-4. **パラメータ変更正常系**: 目標温度を入力して「適用」押下時、`PUT /device/setpoints` に数値型で正しい JSON が送られること。
+2. **アクション正常系（即時実行）**: 運転開始（`POST /api/v1/device/commands/start`、操作単位の `operationId: startRun`）送信後、`202 Accepted` に続いて再取得で状態表示と完了メッセージが更新されること。
+3. **危険アクション確認モーダル系**: 停止ボタン押下で確認モーダルが開き、「キャンセル」では API が **送信されないこと**、「停止を実行」押下で初めて `POST /api/v1/device/commands/stop`（`stopRun`）が送信されること（また確認モーダル表示中でも `@emergency-stop-button` は押下可能であること）。
+4. **パラメータ変更正常系**: 目標温度を入力して「適用」押下時、`PUT /api/v1/device/setpoints` に数値型で正しい JSON が送られること。
 5. **クライアント側バリデーション阻止系**: 許容範囲外（例: `250` ℃、上限 `200` ℃）入力時に項目エラーが表示され、「適用」ボタンが無効化され `PUT` が送信されないこと。
 6. **インターロック阻止系**: `interlockLocked: true`（扉開放や緊急停止中）の API 応答時、`@start-button` と `@apply-setpoint-button` が `disabled` になり警告インジケーターが点灯すること。
-7. **サーバー側バリデーションエラー系（HTTP 400）**: 装置が `400 {"message":"Invalid setpoint","fieldErrors":{"targetTempC":"現在モードでは120℃以下にしてください"}}` を返した際、該当欄直下にその文言が表示され再編集できること。
-8. **装置ビジー競合系（HTTP 409 / 503）**: 装置が `503 {"message":"Device warming up"}` を返した際、警告メッセージが表示され、画面がフリーズせず `idle` 状態に戻って再試行可能であること。
+7. **サーバー側バリデーションエラー系（HTTP 400）**: 装置が `400 {"code":"VALIDATION_ERROR","message":"Invalid setpoint","fieldErrors":{"targetTempC":"現在モードでは120℃以下にしてください"}}` を返した際、該当欄直下にその文言が表示され再編集できること。
+8. **装置ビジー競合系（HTTP 409 / 503）**: 装置が `503 {"code":"DEVICE_BUSY","message":"Device warming up"}` を返した際、警告メッセージが表示され、画面がフリーズせず `ready` 状態に戻って再試行可能であること。
 
 ---
 

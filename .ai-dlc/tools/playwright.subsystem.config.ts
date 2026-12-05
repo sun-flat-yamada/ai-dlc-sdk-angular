@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -10,6 +13,11 @@ import { defineConfig, devices } from '@playwright/test';
  * the gate must test the working tree, not whatever is already listening on the port (issue #17).
  */
 const port = Number(process.env['AIDLC_SUBSYSTEM_PORT'] ?? 4310);
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const defaultServeCommand = existsSync(path.join(repoRoot, 'scripts', 'dual-node-ng.sh'))
+  ? `bash scripts/dual-node-ng.sh serve --port ${port}`
+  : `npx ng serve --port ${port}`;
+const serveCommand = process.env['AIDLC_SERVE_COMMAND']?.trim() || defaultServeCommand;
 const device = {
   ...devices['Desktop Chrome'],
   viewport: { width: 800, height: 480 },
@@ -42,7 +50,7 @@ export default defineConfig({
       }))
     : [{ name: 'front-panel', use: device }],
   webServer: {
-    command: `npx ng serve --port ${port}`,
+    command: serveCommand,
     cwd: '../..',
     url: `http://localhost:${port}`,
     reuseExistingServer: false,

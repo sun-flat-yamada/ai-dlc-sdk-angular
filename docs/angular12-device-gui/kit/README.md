@@ -42,10 +42,13 @@ TARGET=../your-ng12-device-gui
 bash "$KIT/install.sh" "$TARGET" --host claude,copilot,kiro --dry-run
 bash "$KIT/install.sh" "$TARGET" --host claude,copilot,kiro
 
-# 3. Angular 12 専用設定・AGENTS.md をプロジェクト設定として反映
+# 3. Angular 12 専用設定・AGENTS.md・copilot-instructions.md をプロジェクト設定として反映
 cp "$KIT/configs/AGENTS.md" "$TARGET/AGENTS.md"
-cp "$KIT/configs/aidlc.config.ng12.yaml" "$TARGET/.ai-dlc/config/aidlc.config.yaml"
+cp "$KIT/configs/copilot-instructions.ng12.md" "$TARGET/.github/copilot-instructions.md"
 cp "$KIT/configs/boundary-policy.ng12.yaml" "$TARGET/.ai-dlc/config/boundary-policy.yaml"
+# ※ `aidlc:install` が Angular 12 を自動検出し、`.ai-dlc/package.json` 隔離・`PROJECT_NODE_VERSION`・
+#    `gates.lint.enabled`・`gates.subsystem` 等を `.ai-dlc/config/aidlc.config.yaml` に生成済み。
+#    丸ごと上書きせず、`.ai-dlc/ng12-kit/aidlc.config.ng12.yaml` から `skills:` や `copilot.promptTemplate` 等をマージする。
 
 # 4. 参照ドキュメント初期雛形の配置（その後 Phase 1 で実コードに合わせて更新する）
 cp "$KIT/inputs-example/references/existing-architecture.ng12.md" "$TARGET/.ai-dlc/references/existing-architecture.md"
@@ -54,4 +57,4 @@ cp "$KIT/inputs-example/references/device-control-constraints.md" "$TARGET/.ai-d
 cp "$KIT/inputs-example/references/coding-and-test-conventions.ng12.md" "$TARGET/.ai-dlc/references/coding-and-test-conventions.md"
 ```
 
-> **注意**: `aidlc:install` が対象リポジトリのルート `package.json` に Node 22+ 向けの `devDependencies` を追記した場合、Angular 12 側で `npm ci`（Node 14/16）を回す構成では `git checkout -- package.json` でルート `package.json` の依存追加だけ戻し、ハーネスツール実行は Node 22/24 環境の `.ai-dlc/tools/`（または親ワークスペース）から行うと既存の `package-lock.json` を完全に無傷のまま維持できる。
+> **補足（Dual-Node 隔離）**: `aidlc:install` は Angular 12 などの旧バージョンを自動検出し、ハーネス依存を `.ai-dlc/package.json` に隔離するため、対象リポジトリのルート `package.json` の `dependencies` / `devDependencies` や `package-lock.json` は一切変更されない（ルート `package.json` には `aidlc:*` / `sandbox` スクリプトのみ追記されるため `git checkout -- package.json` は実行しないこと）。ホスト側で直接 `ng` を叩く補助用途には `scripts/dual-node-ng.sh`（Node 14 優先）を併用できる。

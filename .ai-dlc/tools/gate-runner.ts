@@ -87,6 +87,10 @@ function skipped(gate: GateName, summary: string): GateResult {
   return { gate, status: 'skipped', durationMs: 0, summary, failures: [] };
 }
 
+function disabled(gate: GateName, summary: string): GateResult {
+  return { gate, status: 'disabled', durationMs: 0, summary, failures: [] };
+}
+
 /** The gate's command line on the Node it asks for (`node: harness` → lib/toolchain.ts). */
 export function gateCommand(gate: Pick<GateConfig, 'command' | 'node'>): string[] {
   return gate.node === 'harness' ? harnessCommand(gate.command) : [...gate.command];
@@ -610,9 +614,9 @@ export async function runGates(
     } else if (options.dryRun) {
       result = skipped(name, 'Skipped: dry-run');
     } else if (name !== 'subsystem' && !config.gates[name].enabled) {
-      result = skipped(name, 'Disabled in aidlc.config.yaml');
+      result = disabled(name, 'Disabled in aidlc.config.yaml');
     } else if (name === 'subsystem' && !config.gates.subsystem.enabled) {
-      result = skipped(name, 'Disabled in aidlc.config.yaml');
+      result = disabled(name, 'Disabled in aidlc.config.yaml');
     } else {
       log.step(`Gate: ${name}`);
       const echo = options.echo ?? false;
@@ -634,9 +638,12 @@ export async function runGates(
   return results;
 }
 
-/** All gates passed — skipped gates do NOT count as passed. */
+/** All enabled gates passed — skipped gates do NOT count as passed, disabled gates are allowed. */
 export function allGatesPassed(results: readonly GateResult[]): boolean {
-  return results.length > 0 && results.every((r) => r.status === 'pass');
+  return (
+    results.some((r) => r.status === 'pass') &&
+    results.every((r) => r.status === 'pass' || r.status === 'disabled')
+  );
 }
 
 async function main(): Promise<number> {

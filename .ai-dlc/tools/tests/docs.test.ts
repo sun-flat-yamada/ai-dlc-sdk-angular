@@ -163,6 +163,9 @@ describe('Angular 12 device-control GUI guide & kit', () => {
         existsSync(path.join(tmp, '.kiro/skills/ng12-07-device-model-and-simulator/SKILL.md')),
       ).toBe(true);
       expect(existsSync(path.join(tmp, 'scripts/dual-node-ng.sh'))).toBe(true);
+      expect(existsSync(path.join(tmp, '.ai-dlc/ng12-kit/copilot-instructions.ng12.md'))).toBe(
+        true,
+      );
 
       // Symlink escape refusal check
       symlinkSync(outside, path.join(tmp, '.cursor'));

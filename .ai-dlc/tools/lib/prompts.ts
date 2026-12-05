@@ -59,6 +59,10 @@ export interface PromptContext {
 
 function inputsSection(paths: AidlcPaths): string {
   const root = paths.root;
+  const deviceModels = listFiles(root, paths.inputs.deviceModel);
+  const deviceModelBlock = deviceModels.length
+    ? `\n\n### Device model & safety invariants (machine-checked by Gate 0)\n${bullet(deviceModels)}\n- Generated safety traceability matrix: \`${rel(root, path.join(paths.outputs.reports, 'safety-matrix.md'))}\`\n- Obey every state transition, \`staleAfter\` lockout, \`confirm: required\` dialog, \`priority: emergency\` bypass, and HTTP/error-code mapping declared here.`
+    : '';
   return `## Inputs (read-only)
 
 ### Requirements
@@ -73,7 +77,7 @@ ${bullet(listFiles(root, paths.inputs.apiSpecs))}
 ### UI ⇄ REST API bindings (the contract between the two above)
 ${bullet(listFiles(root, paths.inputs.uiBindings))}
 - Generated matrix (element × event × API × state): \`${rel(root, path.join(paths.outputs.reports, 'binding-matrix.md'))}\`
-- Every bound element carries \`data-ui-id="<ui-id>"\` in the Angular template, exactly as in the design HTML.
+- Every bound element carries \`data-ui-id="<ui-id>"\` in the Angular template, exactly as in the design HTML.${deviceModelBlock}
 
 ### Subsystem test specification (acceptance criteria — use while designing and implementing)
 - Source workbooks: ${bullet(listFiles(root, paths.inputs.subsystemTests)).replace(/\n/g, ' ')}
@@ -126,6 +130,7 @@ ${unavailable.length ? `\nThis Angular version does not have ${unavailable.map((
 
 export function buildImplementPrompt(ctx: PromptContext): string {
   const { paths, config } = ctx;
+  const skills = config.skills ?? SKILLS;
   return `# AI-DLC task — iteration ${ctx.iteration} of ${ctx.maxIterations}: implement
 
 You are the implementation agent of an AI-driven development life cycle for the Angular application \`${config.project.angularProject}\`, an embedded device front-panel GUI.
@@ -135,9 +140,9 @@ Work autonomously. Nobody will answer questions during this run.
 
 The Excel subsystem cases (${ctx.caseCount} case(s)) are the human-written acceptance criteria. They drive every step, not only the final gate.
 
-1. ${skillRef(paths, SKILLS.context)} — map requirements, Excel cases and what to reuse, rebuild and delete. Write the change impact map to \`.ai-dlc/outputs/reports/change-impact-map.md\`.
-2. ${skillRef(paths, SKILLS.gate)} — **before implementing**, write one Playwright test per subsystem case under \`.ai-dlc/outputs/generated-tests/subsystem/\`. They are expected to fail until step 3 is done.
-3. ${skillRef(paths, SKILLS.implement)} — implement the screens, services and unit tests so that the inputs are met and the tests of step 2 pass. Run the subsystem tests at the end.
+1. ${skillRef(paths, skills.context)} — map requirements, Excel cases and what to reuse, rebuild and delete. Write the change impact map to \`.ai-dlc/outputs/reports/change-impact-map.md\`.
+2. ${skillRef(paths, skills.gate)} — **before implementing**, write one Playwright test per subsystem case under \`.ai-dlc/outputs/generated-tests/subsystem/\`. They are expected to fail until step 3 is done.
+3. ${skillRef(paths, skills.implement)} — implement the screens, services and unit tests so that the inputs are met and the tests of step 2 pass. Run the subsystem tests at the end.
 
 Read each SKILL.md completely before starting that step.
 
@@ -171,13 +176,14 @@ function formatGate(result: GateResult): string {
 
 export function buildFixPrompt(ctx: PromptContext, previous: readonly GateResult[]): string {
   const { paths, config } = ctx;
+  const skills = config.skills ?? SKILLS;
   const failed = previous.filter((g) => g.status === 'fail');
   const skippedGates = previous.filter((g) => g.status === 'skipped').map((g) => g.gate);
   return `# AI-DLC task — iteration ${ctx.iteration} of ${ctx.maxIterations}: fix
 
-The previous iteration did not pass the quality gates. Apply ${skillRef(paths, SKILLS.fix)}.
+The previous iteration did not pass the quality gates. Apply ${skillRef(paths, skills.fix)}.
 Read it completely, classify every failure below, then make the smallest change that fixes the root cause.
-${skillRef(paths, SKILLS.implement)} and ${skillRef(paths, SKILLS.gate)} remain the reference for how code and tests are written.
+${skillRef(paths, skills.implement)} and ${skillRef(paths, skills.gate)} remain the reference for how code and tests are written.
 
 ## Failures from iteration ${ctx.iteration - 1}
 
@@ -199,12 +205,17 @@ export function buildReverseDocPrompt(
   config: AidlcConfig,
   factsFile: string,
 ): string {
+  const skills = config.skills ?? SKILLS;
+  const customTemplates = path.join(paths.skills, skills.reverseDoc, 'templates');
+  const templatesDir = existsSync(customTemplates)
+    ? customTemplates
+    : path.join(paths.skills, SKILLS.reverseDoc, 'templates');
   return `# AI-DLC task — reverse-generate design documents
 
-Apply ${skillRef(paths, SKILLS.reverseDoc)}. Read it completely first.
+Apply ${skillRef(paths, skills.reverseDoc)}. Read it completely first.
 
 - Facts collected by the harness: \`${rel(paths.root, factsFile)}\` (zones, changed files, components, routes, API calls, subsystem cases).
-- Templates: \`${rel(paths.root, path.join(paths.skills, SKILLS.reverseDoc, 'templates'))}/\`
+- Templates: \`${rel(paths.root, templatesDir)}/\`
 - Output directory: \`${rel(paths.root, paths.outputs.reverseDocs)}/\`
 - Document language: **${config.output.language === 'ja' ? 'Japanese' : 'English'}** (identifiers, paths and code stay as they are).
 
@@ -213,9 +224,10 @@ Write only inside the output directory. Do not modify source code. Any change el
 }
 
 export function buildQcdPrompt(paths: AidlcPaths, config: AidlcConfig, reportFile: string): string {
+  const skills = config.skills ?? SKILLS;
   return `# AI-DLC task — QCD benchmark commentary
 
-Apply ${skillRef(paths, SKILLS.qcd)}. Read it completely first.
+Apply ${skillRef(paths, skills.qcd)}. Read it completely first.
 
 The numbers are already calculated in \`${rel(paths.root, reportFile)}\` and \`${rel(paths.root, reportFile.replace(/\.md$/, '.json'))}\`.
 Append the "Interpretation" section the skill describes to the end of the Markdown report. Never change a calculated number: the existing content and the JSON are checked, and any other change is restored and reported as a boundary violation.

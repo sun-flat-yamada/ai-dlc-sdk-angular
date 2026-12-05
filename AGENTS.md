@@ -11,7 +11,7 @@ This repository has **two kinds of AI work**. Identify which one you are doing f
 
 0. **Everything runs in the sandbox** (`.devcontainer/`, [docs/sandbox.md](docs/sandbox.md)). Start it with
    `npm run sandbox -- up` and run commands with `npm run sandbox -- exec <command>` or in a sandbox shell.
-   `npm run gate` and every `aidlc:*` command (except `aidlc:install`) refuse to run outside it. Do not
+   `npm run gate` and every `aidlc:*` command (except `aidlc:install` and read-only `aidlc:env`) refuse to run outside it. Do not
    lower `sandbox.enforce` or weaken `.devcontainer/` to get around it.
 1. **Quality gate** before every commit: `npm run gate`
    (sandbox check → format → typecheck → lint → unit tests → harness tests → secret scan → build). For
@@ -47,4 +47,4 @@ This repository has **two kinds of AI work**. Identify which one you are doing f
 | `.ai-dlc/references/` | Knowledge of the existing code base injected into prompts |
 | `.github/skills/` | Agent Skills 01-06 used by GitHub Copilot CLI |
 | `src/` | Sample "existing" Angular 22 front-panel application |
-| `docs/` | Sandbox, PR Auto-Pilot (`pr-auto-merge.md`), architecture, input format, adoption guide |
+| `docs/` | Sandbox, PR Auto-Pilot (`pr-auto-merge.md`), architecture, input format, adoption guide, Angular 12 device-control GUI guide & kit (`angular12-device-gui/`) |

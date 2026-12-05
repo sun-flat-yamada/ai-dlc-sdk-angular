@@ -31,7 +31,7 @@ import {
   checkOpenApiDraft,
   findOperationForRequest,
   loadOperationsFromDoc,
-  schemaHasPath,
+  schemaAtPath,
 } from './openapi-draft.js';
 import type { SubsystemCaseFile } from './subsystem-cases.js';
 import { ERROR_KINDS, type UiBindings } from './ui-bindings.js';
@@ -168,7 +168,14 @@ export function gateStates(gate: string): Set<string> | null {
   if (eq) return new Set([(eq[2] ?? eq[4])!]);
   const inn = STATE_IN_RE.exec(e);
   if (inn) {
-    return new Set([...inn[1]!.matchAll(/(['"])([a-z0-9-]+)\1/g)].map((m) => m[2]!));
+    const rawItems = inn[1]!.split(',');
+    const values = new Set<string>();
+    for (const raw of rawItems) {
+      const m = /^\s*(['"])([a-z0-9-]+)\1\s*$/.exec(raw);
+      if (!m) return null;
+      values.add(m[2]!);
+    }
+    return values.size > 0 ? values : null;
   }
   return null;
 }
@@ -553,12 +560,12 @@ export function validateDeviceModel(input: {
   }
 
   if (openApiDocs.length > 0) {
-    // Run device-GUI OpenAPI contract checks (error `code`, bounded request numbers, x-review).
-    // Skip duplicate operationId / x-review errors already reported by validateInputs if identical.
+    // Run device-GUI OpenAPI contract checks (missing operationId, empty responses, error `code`,
+    // bounded request numbers, x-review). Skip only duplicate operationId errors already emitted above.
     const draftCheck = checkOpenApiDraft(openApiDocs);
     for (const f of draftCheck.findings) {
-      if (f.level === 'warning') findings.push(f);
-      else if (f.message.includes('x-review')) findings.push(f);
+      if (f.level === 'error' && f.message.startsWith('duplicate operationId ')) continue;
+      findings.push(f);
     }
   }
 
@@ -580,18 +587,37 @@ export function validateDeviceModel(input: {
           `${relModel}#state.source`,
           `operationId "${model.stateSource.call}" not found in apiSpecs`,
         );
-      } else if (
-        model.stateSource.path &&
-        schemaHasPath(
+      } else if (model.stateSource.path) {
+        const targetSchema = schemaAtPath(
           docsByOp.get(srcOp.operationId),
           srcOp.responseSchema,
           model.stateSource.path,
-        ) === false
-      ) {
-        err(
-          `${relModel}#state.source.path`,
-          `${model.stateSource.path} is not in the ${srcOp.operationId} response schema`,
         );
+        if (targetSchema === false) {
+          err(
+            `${relModel}#state.source.path`,
+            `${model.stateSource.path} is not in the ${srcOp.operationId} response schema`,
+          );
+        } else if (targetSchema && Array.isArray(targetSchema.enum) && targetSchema.enum.length) {
+          const openApiStates = new Set(
+            targetSchema.enum.filter((v): v is string => typeof v === 'string'),
+          );
+          const modelStateSet = new Set(model.states);
+          const missingInOpenApi = model.states.filter((s) => !openApiStates.has(s));
+          const missingInModel = [...openApiStates].filter((s) => !modelStateSet.has(s));
+          if (missingInOpenApi.length > 0) {
+            err(
+              `${relModel}#state.values`,
+              `states [${missingInOpenApi.join(', ')}] are not declared in ${srcOp.operationId} (${model.stateSource.path}) OpenAPI enum`,
+            );
+          }
+          if (missingInModel.length > 0) {
+            err(
+              `${relModel}#state.values`,
+              `OpenAPI enum at ${srcOp.operationId} (${model.stateSource.path}) declares states [${missingInModel.join(', ')}] missing from device-model.yaml`,
+            );
+          }
+        }
       }
     }
     const allCodes = new Set([...operations.values()].flatMap((o) => o.responseCodes));
@@ -794,8 +820,41 @@ export function validateDeviceModel(input: {
                 for (const [otherEv, otherAct] of Object.entries(otherEl.on ?? {})) {
                   if (!otherAct) continue;
                   if (otherAct.confirms === elId) {
-                    if (otherEv === 'press') hasPressConfirm = true;
-                    else {
+                    if (otherEv === 'press') {
+                      hasPressConfirm = true;
+                      const confirmGate = otherEl.enabledWhen ?? '';
+                      const confirmAt = whereScreen(`.elements.${otherId}.enabledWhen`);
+                      if (cmd.allowedIn !== 'any') {
+                        const allowed = new Set(cmd.allowedIn);
+                        const gated = confirmGate ? gateStates(confirmGate) : null;
+                        if (!gated) {
+                          err(
+                            confirmAt,
+                            `confirm button "${otherId}" for ${cmd.operationId} must positively constrain device.state in enabledWhen to [${cmd.allowedIn.join(', ')}] (prevents TOCTOU while dialog is open)`,
+                          );
+                        } else {
+                          const extra = [...gated].filter((x) => !allowed.has(x));
+                          if (extra.length > 0) {
+                            err(
+                              confirmAt,
+                              `confirm button "${otherId}" enables ${cmd.operationId} in forbidden device state(s): ${extra.join(', ')} (allowedIn: [${cmd.allowedIn.join(', ')}])`,
+                            );
+                          }
+                        }
+                      }
+                      if (staleRules.length > 0 && !gateRequires(confirmGate, NOT_STALE_RE)) {
+                        err(
+                          confirmAt,
+                          `${staleRules.join(', ')}: confirm button "${otherId}" for ${cmd.operationId} must require \`!device.stale\` in enabledWhen`,
+                        );
+                      }
+                      if (lockoutRules.length > 0 && !gateRequires(confirmGate, READY_STATE_RE)) {
+                        err(
+                          confirmAt,
+                          `${lockoutRules.join(', ')}: confirm button "${otherId}" for ${cmd.operationId} must require \`state == 'ready'\` (or \`state == 'idle'\`) in enabledWhen`,
+                        );
+                      }
+                    } else {
                       err(
                         whereScreen(`.elements.${otherId}.on.${otherEv}.confirms`),
                         `confirms: ${elId} must be bound on on.press, not on.${otherEv}`,

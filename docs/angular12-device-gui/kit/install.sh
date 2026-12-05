@@ -149,6 +149,7 @@ done
 echo "Helper scripts & config templates -> scripts/ and .ai-dlc/ng12-kit/"
 put_file "$KIT_DIR/configs/dual-node-ng.sh" "scripts/dual-node-ng.sh" "0755"
 put_file "$KIT_DIR/configs/AGENTS.md" ".ai-dlc/ng12-kit/AGENTS.ng12.md"
+put_file "$KIT_DIR/configs/copilot-instructions.ng12.md" ".ai-dlc/ng12-kit/copilot-instructions.ng12.md"
 put_file "$KIT_DIR/configs/aidlc.config.ng12.yaml" ".ai-dlc/ng12-kit/aidlc.config.ng12.yaml"
 put_file "$KIT_DIR/configs/boundary-policy.ng12.yaml" ".ai-dlc/ng12-kit/boundary-policy.ng12.yaml"
 for f in "$KIT_DIR"/configs/mcp/*.json; do

@@ -127,6 +127,8 @@
 }
 
 .btn--estop {
+  position: relative;
+  z-index: 200; /* SAF-003: always above .modal-backdrop (z-index: 100) */
   background-color: rgb(185, 28, 28); /* (test) */
   border: 2px solid #fca5a5;
   font-weight: 800;
@@ -175,4 +177,34 @@
 
 .message--error {
   background-color: rgb(127, 29, 29); /* (test) */
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.75);
+}
+
+.modal {
+  background: var(--panel-surface);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 20px;
+  min-width: 320px;
+  max-width: 480px;
+}
+
+.modal__text {
+  margin: 0 0 16px;
+  font-size: 16px;
+}
+
+.modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
 }
