@@ -13,7 +13,11 @@ import { parseArgs } from 'node:util';
 import { parse } from 'yaml';
 import { findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
 import { isMain, log, rel, runCli } from './lib/cli.js';
-import { OpenApiDoc, checkOpenApiDraft, renderOpenApiReviewMarkdown } from './lib/openapi-draft.js';
+import {
+  type OpenApiDoc,
+  checkOpenApiDraft,
+  renderOpenApiReviewMarkdown,
+} from './lib/openapi-draft.js';
 import { enforceSandbox } from './lib/sandbox.js';
 
 export function loadOpenApiDocs(root: string, files: string[]): OpenApiDoc[] {
