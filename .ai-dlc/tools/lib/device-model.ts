@@ -23,18 +23,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { rel } from './cli.js';
-import { AidlcPaths } from './config.js';
+import type { AidlcPaths } from './config.js';
 import {
-  Finding,
-  OpenApiDoc,
-  OperationInfo,
+  type Finding,
+  type OpenApiDoc,
+  type OperationInfo,
   checkOpenApiDraft,
   findOperationForRequest,
   loadOperationsFromDoc,
   schemaHasPath,
 } from './openapi-draft.js';
-import { SubsystemCaseFile } from './subsystem-cases.js';
-import { ERROR_KINDS, UiBindings } from './ui-bindings.js';
+import type { SubsystemCaseFile } from './subsystem-cases.js';
+import { ERROR_KINDS, type UiBindings } from './ui-bindings.js';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);

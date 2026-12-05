@@ -13,13 +13,13 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
+import { type AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
 import { isMain, log, rel, runCli } from './lib/cli.js';
 import { renderDeviceSafetyMatrix, validateDeviceModel } from './lib/device-model.js';
 import {
-  Finding,
-  OperationInfo,
-  ReviewMark,
+  type Finding,
+  type OperationInfo,
+  type ReviewMark,
   findOperationForRequest,
   loadOperations,
   openApiPathMatches,
@@ -31,28 +31,25 @@ import {
   serverBasePath,
 } from './lib/openapi-draft.js';
 import { enforceSandbox } from './lib/sandbox.js';
-import { SubsystemCaseFile } from './lib/subsystem-cases.js';
-import { GateResult } from './lib/telemetry.js';
+import type { SubsystemCaseFile } from './lib/subsystem-cases.js';
+import type { GateResult } from './lib/telemetry.js';
 import {
-  ActionBinding,
+  type ActionBinding,
   ERROR_KINDS,
-  UiBindings,
+  type UiBindings,
   referencedOperations,
   uiBindingsSchema,
 } from './lib/ui-bindings.js';
 
+export type { Finding, OperationInfo, ReviewMark };
 export {
-  Finding,
-  OperationInfo,
-  ReviewMark,
   findOperationForRequest,
   loadOperations,
   openApiPathMatches,
+  referencedOperations,
   schemaHasPath,
   serverBasePath,
 };
-
-export { referencedOperations };
 
 /** Extracts `data-ui-id` values from HTML (duplicates included, in document order). */
 export function extractUiIds(html: string): string[] {
