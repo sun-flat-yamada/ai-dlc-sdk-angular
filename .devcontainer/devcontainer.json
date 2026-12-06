@@ -9,7 +9,7 @@
     "context": ".",
     "args": {
       // Keep in sync with package-lock.json (checked by the harness tests).
-      "PLAYWRIGHT_VERSION": "1.65.1",
+      "PLAYWRIGHT_VERSION": "1.65.2",
       // GitHub Copilot CLI version the harness was verified with.
       "COPILOT_CLI_VERSION": "1.0.114",
       // Node.js for the project's own commands when its Angular cannot run on the image's Node
