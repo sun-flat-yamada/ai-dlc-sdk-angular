@@ -32,7 +32,7 @@ graphify-mcp --help
 # 2. Angular CLI MCP ブリッジ方式の起動確認（Node 22/24 環境の npx でピン留め版を起動）
 # ※ --read-only で変更系ツールを無効化し、--local-only で外部通信ツール（search_documentation 等）を
 #    無効化してオフライン／サンドボックス安全化する。NG_DISABLE_VERSION_CHECK=true でバージョン警告を抑止する。
-NG_DISABLE_VERSION_CHECK=true npx -y @angular/cli@22.2.7 mcp --read-only --local-only --help
+NG_DISABLE_VERSION_CHECK=true npx -y @angular/cli@22.3.0 mcp --read-only --local-only --help
 ```
 
 ### 2.2 AI エージェントに守らせる MCP 呼び出し順序（`AGENTS.md` で強制）
