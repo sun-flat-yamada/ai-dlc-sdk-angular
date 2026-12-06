@@ -24,7 +24,7 @@ stable IDs on both sides (`data-ui-id`, `operationId`), so the harness can check
 
 ## Checklist before `npm run aidlc:run`
 
-1. `npm run aidlc:validate-inputs` reports **0 errors** (warnings are worth reading). Any remaining `x-review` in OpenAPI fails Gate 0 and writes `.ai-dlc/outputs/reports/openapi-review.md`.
+1. `npm run aidlc:parse-excel && npm run aidlc:validate-inputs` reports **0 errors** (warnings are worth reading). Any remaining `x-review` in OpenAPI fails Gate 0 and writes `.ai-dlc/outputs/reports/openapi-review.md`.
 2. Every requirement ID is referenced by a screen (`requirements:`); every screen requirement (and every `SAF-*` rule when `device-model.yaml` is present) is verified by an Excel case (`要件ID` column, or `REQ-…` in `備考` / notes).
 3. Every Excel case has steps, at least one expected result (UI / CSS / API) and the mocked API responses it needs.
 4. `.ai-dlc/outputs/reports/binding-matrix.md` (and `.ai-dlc/outputs/reports/safety-matrix.md` when `device-model.yaml` is used) reads correctly to a reviewer.

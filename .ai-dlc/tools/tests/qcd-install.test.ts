@@ -277,6 +277,52 @@ describe('install', () => {
     expect(git(REPO_ROOT, 'ls-files', '.ai-dlc/tools/node_modules')).toBe('');
   });
 
+  it('pins exact @playwright/test, migrates exceljs override, syncs PLAYWRIGHT_VERSION, and keeps existing aidlc.config.yaml without --force (issue #43)', () => {
+    const repo = tempRepo();
+    cleanup = repo.cleanup;
+    write(repo.dir, 'angular.json', JSON.stringify({ projects: { 'first-proj': {} } }));
+    write(
+      repo.dir,
+      'package.json',
+      JSON.stringify({
+        name: 'my-panel',
+        scripts: {},
+        devDependencies: { '@playwright/test': '^1.50.0' },
+      }),
+    );
+    write(
+      repo.dir,
+      '.ai-dlc/config/aidlc.config.yaml',
+      'project:\n  name: custom-name\n  angularProject: custom-proj\n',
+    );
+
+    runInstall(REPO_ROOT, repo.dir, { withSample: false, force: false, dryRun: false });
+    // Existing aidlc.config.yaml must not be overwritten without --force.
+    expect(readFileSync(path.join(repo.dir, '.ai-dlc/config/aidlc.config.yaml'), 'utf8')).toBe(
+      'project:\n  name: custom-name\n  angularProject: custom-proj\n',
+    );
+    // PLAYWRIGHT_VERSION in devcontainer.json and Dockerfile synced to target's existing version.
+    expect(readFileSync(path.join(repo.dir, '.devcontainer/devcontainer.json'), 'utf8')).toContain(
+      '"PLAYWRIGHT_VERSION": "1.50.0"',
+    );
+    expect(readFileSync(path.join(repo.dir, '.devcontainer/Dockerfile'), 'utf8')).toContain(
+      'ARG PLAYWRIGHT_VERSION=1.50.0',
+    );
+    // exceljs override is migrated when exceljs is added.
+    const pkg = JSON.parse(readFileSync(path.join(repo.dir, 'package.json'), 'utf8')) as {
+      overrides?: { exceljs?: { uuid?: string } };
+    };
+    expect(pkg.overrides?.exceljs?.uuid).toBeDefined();
+
+    // Fresh merge without existing @playwright/test pins exact version (no caret).
+    const fresh = mergePackageJson(
+      { name: 'fresh', scripts: {} },
+      JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')),
+    );
+    const freshDev = fresh['devDependencies'] as Record<string, string>;
+    expect(freshDev['@playwright/test']).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
   it('refuses a target without angular.json', () => {
     const repo = tempRepo();
     cleanup = repo.cleanup;

@@ -23,7 +23,7 @@ import { StatusBar } from './shared/ui/status-bar/status-bar';
     }
     .screen {
       flex: 1;
-      overflow: auto;
+      overflow: hidden;
     }
   `,
 })

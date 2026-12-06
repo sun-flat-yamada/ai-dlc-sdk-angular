@@ -10,7 +10,7 @@
  * Writes .ai-dlc/outputs/reports/binding-matrix.md (and safety-matrix.md / openapi-review.md when
  * applicable).
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { type AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
@@ -351,6 +351,12 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
     }
   }
 
+  const excelFiles = existsSync(paths.inputs.subsystemTests)
+    ? readdirSync(paths.inputs.subsystemTests)
+        .filter((f) => f.endsWith('.xlsx') && !f.startsWith('~$'))
+        .map((f) => path.join(paths.inputs.subsystemTests, f))
+    : [];
+
   let loadedCases: SubsystemCaseFile | undefined;
   if (existsSync(paths.subsystemCases)) {
     try {
@@ -364,6 +370,15 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
         );
       } else {
         loadedCases = parsedCases as SubsystemCaseFile;
+        const casesMtime = statSync(paths.subsystemCases).mtimeMs;
+        for (const xlsx of excelFiles) {
+          if (statSync(xlsx).mtimeMs > casesMtime) {
+            warn(
+              rel(paths.root, paths.subsystemCases),
+              `subsystem-cases.json is older than ${rel(paths.root, xlsx)} — re-run "npm run aidlc:parse-excel"`,
+            );
+          }
+        }
       }
     } catch (e) {
       err(
@@ -371,6 +386,11 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
         `failed to parse subsystem-cases.json: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
+  } else if (excelFiles.length > 0) {
+    warn(
+      rel(paths.root, paths.subsystemCases),
+      `subsystem-cases.json is missing while ${excelFiles.length} Excel workbook(s) exist — run "npm run aidlc:parse-excel" before "npm run aidlc:validate-inputs"`,
+    );
   }
 
   // Optional device-model.yaml 4-level validation (safety rules, allowedIn, emergency stop, confirm, cases)

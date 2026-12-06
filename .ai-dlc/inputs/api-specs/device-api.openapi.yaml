@@ -80,6 +80,10 @@ components:
         alerts: { type: array, items: { type: string } }
     Ipv4Settings:
       type: object
+      description: |
+        IPv4 configuration. When `dhcp` is `true`, the client still sends the last valid
+        IPv4 values for `address`, `subnetMask`, and `gateway` (e.g. via `getRawValue()`
+        after restoring disabled controls) and the firmware ignores them.
       required: [dhcp, address, subnetMask, gateway]
       properties:
         dhcp: { type: boolean }

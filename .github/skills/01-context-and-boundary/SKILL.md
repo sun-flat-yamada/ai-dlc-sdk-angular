@@ -35,7 +35,7 @@ implementation step follows. You do not write application code in this step.
    `src/app/features/<feature>/` and `src/app/api/<resource>/`) and check they are in a `rebuildable` zone.
 4. List the shared modules to reuse from `reusable-catalog.md` (e.g. `ApiClient`, `ApiError`,
    `PanelStatusService`, `HardwareBridgeService`, `PanelButton`).
-5. List the append-only edits in `extensible` files (route, menu entry, provider) as exact lines to add.
+5. List the append-only edits in `extensible` files (`FEATURE_ROUTES` in `app.routes.ts`, `HOME_MENU` entry, provider) as exact lines to add.
 6. List `deletable` files that become obsolete and say whether to delete them now. Deleting is optional;
    deleting a file that is still imported breaks the build — check imports first. When you delete one,
    also list the references in `extensible` files that go with it: its `import`, the array entry or
