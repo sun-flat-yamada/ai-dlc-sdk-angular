@@ -27,12 +27,23 @@ function entryKey(abs: string): string {
   return `${s.mode}:${s.size}:${s.ino}:${s.mtimeNs}:${s.ctimeNs}${link}`;
 }
 
-/** Fingerprints `dir` (repository-relative) recursively. A missing directory yields an empty map. */
+/** Git-ignored files/directories that can execute host code or hijack harness module resolution. */
+export const SENSITIVE_IGNORED_PATHS: readonly string[] = [
+  '.npmrc',
+  '.env',
+  '.env.local',
+  '.devcontainer/certs',
+  '.ai-dlc/tools/node_modules',
+];
+
+/** Fingerprints `target` (repository-relative file or directory) recursively. Missing yields empty. */
 export function fingerprintTree(root: string, dir: string): Fingerprint {
   const result: Fingerprint = new Map();
   const top = path.join(root, dir);
   if (!existsSync(top)) return result;
+  const st = lstatSync(top);
   result.set(dir, entryKey(top));
+  if (!st.isDirectory()) return result;
   const walk = (abs: string) => {
     for (const e of readdirSync(abs, { withFileTypes: true })) {
       const child = path.join(abs, e.name);
@@ -69,6 +80,7 @@ export interface DependencyCheck {
 
 export class DependencyGuard {
   private snapshot = new Map<string, Fingerprint>();
+  private sensitiveSnapshot = new Map<string, Fingerprint>();
 
   constructor(
     private readonly root: string,
@@ -83,25 +95,55 @@ export class DependencyGuard {
   /** Records the trusted state. Call before the agent runs and after every restore. */
   capture(): void {
     this.snapshot = new Map(this.config.paths.map((d) => [d, fingerprintTree(this.root, d)]));
+    this.sensitiveSnapshot = new Map(
+      SENSITIVE_IGNORED_PATHS.map((p) => [p, fingerprintTree(this.root, p)]),
+    );
   }
 
-  /** Changed paths since the last capture. */
+  /** Changed paths since the last capture (guarded dependency dirs + sensitive git-ignored paths). */
   changedPaths(): string[] {
-    return this.config.paths.flatMap((d) =>
+    const depChanges = this.config.paths.flatMap((d) =>
       diffFingerprints(this.snapshot.get(d) ?? new Map(), fingerprintTree(this.root, d)),
     );
+    const sensitiveChanges = SENSITIVE_IGNORED_PATHS.flatMap((p) =>
+      diffFingerprints(this.sensitiveSnapshot.get(p) ?? new Map(), fingerprintTree(this.root, p)),
+    );
+    return [...new Set([...depChanges, ...sensitiveChanges])].sort();
   }
 
   /** Compares with the snapshot and, when asked, rebuilds the directories and captures again. */
   async check(restore: boolean): Promise<DependencyCheck> {
-    const files = this.changedPaths();
+    const depFiles = this.config.paths.flatMap((d) =>
+      diffFingerprints(this.snapshot.get(d) ?? new Map(), fingerprintTree(this.root, d)),
+    );
+    const sensitiveChanged = SENSITIVE_IGNORED_PATHS.flatMap((p) => {
+      const before = this.sensitiveSnapshot.get(p) ?? new Map();
+      const diff = diffFingerprints(before, fingerprintTree(this.root, p));
+      if (diff.length && restore) {
+        // Remove any newly created sensitive ignored files (e.g. .npmrc, .ai-dlc/tools/node_modules).
+        for (const relPath of diff) {
+          if (!before.has(relPath)) {
+            rmSync(path.join(this.root, relPath), { recursive: true, force: true });
+          }
+        }
+      }
+      return diff;
+    });
     const counts = new Map<string, number>();
-    for (const f of files) {
-      const pkg = packageOf(f, this.config.paths);
+    const allGuarded = [...this.config.paths, ...SENSITIVE_IGNORED_PATHS];
+    for (const f of [...depFiles, ...sensitiveChanged]) {
+      const pkg = packageOf(f, allGuarded);
       counts.set(pkg, (counts.get(pkg) ?? 0) + 1);
     }
     const changed = [...counts].map(([p, n]) => ({ path: p, files: n }));
     if (!changed.length || !restore) return { changed };
+    if (!depFiles.length) {
+      this.capture();
+      return {
+        changed,
+        restored: { ok: true, detail: 'removed newly created sensitive git-ignored path(s)' },
+      };
+    }
     if (!this.config.restoreCommand.length) {
       return { changed, restored: { ok: false, detail: 'no restoreCommand configured' } };
     }

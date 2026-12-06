@@ -7,7 +7,13 @@ set -uo pipefail
 
 install -d -m 0755 /run/aidlc-sandbox
 if ! /usr/local/bin/aidlc-init-firewall >/run/aidlc-sandbox/firewall.log 2>&1; then
+  chmod 0644 /run/aidlc-sandbox/firewall.log
   echo "[aidlc-entrypoint] egress firewall setup FAILED — see /run/aidlc-sandbox/firewall.log" >&2
+  iptables -P OUTPUT DROP 2>/dev/null || true
+  ip6tables -P OUTPUT DROP 2>/dev/null || true
+  if [ "${AIDLC_FIREWALL:-enforce}" != "off" ]; then
+    exit 1
+  fi
 fi
 chmod 0644 /run/aidlc-sandbox/firewall.log
 

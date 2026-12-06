@@ -1,7 +1,7 @@
 # AI-DLC sandbox image: everything the SDK needs (Node.js, git, GitHub Copilot CLI, Angular toolchain
 # prerequisites, Playwright Chromium) so that no command has to run on the host.
 # Built by .devcontainer/devcontainer.json; versions are pinned there (build args).
-ARG NODE_IMAGE=node:24-bookworm-slim
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 FROM ${NODE_IMAGE}
 
 ARG PLAYWRIGHT_VERSION=1.65.1
@@ -9,6 +9,8 @@ ARG COPILOT_CLI_VERSION=1.0.114
 # Optional second Node.js for an Angular version that cannot run on the image's Node (Angular 12
 # needs Node 12 or 14): a major ("14") or an exact version ("14.21.3"). Set by aidlc:install.
 ARG PROJECT_NODE_VERSION=
+# Opt-in custom CA certificates from .devcontainer/certs/*.crt (disabled by default, issue #26).
+ARG INSTALL_CUSTOM_CA=false
 ARG USERNAME=node
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -28,7 +30,11 @@ RUN apt-get update \
 
 # Optional extra CA certificates for TLS-inspecting corporate proxies (*.crt, never committed).
 COPY certs/ /usr/local/share/ca-certificates/aidlc/
-RUN update-ca-certificates
+RUN if [ "${INSTALL_CUSTOM_CA}" = "true" ]; then \
+      update-ca-certificates; \
+    else \
+      rm -rf /usr/local/share/ca-certificates/aidlc; \
+    fi
 
 # GitHub Copilot CLI and Playwright Chromium are baked into the image: the agent never needs to
 # download tools at run time, which keeps the egress allow-list short.

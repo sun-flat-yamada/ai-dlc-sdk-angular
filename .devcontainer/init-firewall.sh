@@ -35,9 +35,15 @@ write_marker() {
   chmod 0644 "${MARKER}"
 }
 
+fail_closed() {
+  write_marker failed
+  iptables -P OUTPUT DROP 2>/dev/null || true
+  ip6tables -P OUTPUT DROP 2>/dev/null || true
+}
+
 install -d -m 0755 "${MARKER_DIR}"
 rm -f "${MARKER}"
-trap 'write_marker failed' ERR
+trap 'fail_closed' ERR
 
 mode="$(pid1_env AIDLC_FIREWALL)"
 mode="${mode:-enforce}"
@@ -154,7 +160,8 @@ iptables -A OUTPUT -m set --match-set "${IPSET}" dst -j ACCEPT
 # Reject (not drop) so that blocked requests fail fast instead of timing out.
 iptables -A OUTPUT -j REJECT --reject-with icmp-admin-prohibited
 
-# IPv6: loopback only.
+# IPv6: loopback only. When IPv6 is enabled in the kernel, ip6tables must succeed (fail closed).
+ipv6_disabled="$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)"
 if ip6tables -L >/dev/null 2>&1; then
   ip6tables -F || true
   ip6tables -A INPUT -i lo -j ACCEPT
@@ -163,14 +170,26 @@ if ip6tables -L >/dev/null 2>&1; then
   ip6tables -P INPUT DROP
   ip6tables -P FORWARD DROP
   ip6tables -P OUTPUT DROP
+elif [ "${ipv6_disabled}" = "0" ]; then
+  log "ERROR IPv6 is enabled but ip6tables is unavailable — refusing to leave IPv6 egress open"
+  fail_closed
+  exit 1
 fi
 
-# Verify: a direct connection outside the allow-list must be blocked, GitHub must be reachable.
-blocked_status="$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || true)"
+# Verify: a direct connection outside the allow-list must be blocked (IPv4 and IPv6), GitHub must be reachable.
+blocked_status="$(curl -4 --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || true)"
 if [ "${blocked_status:-000}" != "000" ]; then
-  log "ERROR https://example.com is reachable (HTTP ${blocked_status}) — firewall verification failed"
-  write_marker failed
+  log "ERROR https://example.com (IPv4) is reachable (HTTP ${blocked_status}) — firewall verification failed"
+  fail_closed
   exit 1
+fi
+if [ "${ipv6_disabled}" = "0" ]; then
+  blocked_v6="$(curl -6 --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || true)"
+  if [ "${blocked_v6:-000}" != "000" ]; then
+    log "ERROR https://example.com (IPv6) is reachable (HTTP ${blocked_v6}) — firewall verification failed"
+    fail_closed
+    exit 1
+  fi
 fi
 # Port 53 must not be a way out either: a TCP connection to a host that is not a resolver must fail.
 for probe in 1.1.1.1 9.9.9.9 208.67.222.222; do

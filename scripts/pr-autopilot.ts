@@ -165,22 +165,35 @@ export function outstandingChangeRequests(reviews: ReviewSnapshot[]): string[] {
  * - a running check, no check at all yet, or a mergeability still being computed means pending.
  * Merging with zero checks would merge untested code right after a push, before CI has registered.
  */
+export interface CommitStatusSnapshot {
+  context: string;
+  state: 'error' | 'failure' | 'pending' | 'success';
+}
+
 export function evaluateMergeReadiness(
   pr: PullSnapshot,
   checkRuns: CheckRunSnapshot[],
   reviews: ReviewSnapshot[] = [],
-  options: { allowNoChecks?: boolean } = {},
+  options: { allowNoChecks?: boolean; commitStatuses?: CommitStatusSnapshot[] } = {},
 ): MergeReadiness {
   if (pr.merged) return { state: 'blocked', reasons: ['already merged'] };
   if (pr.state !== 'open') return { state: 'blocked', reasons: ['pull request is closed'] };
 
+  const commitStatuses = options.commitStatuses ?? [];
   const blocked: string[] = [];
+  if (pr.draft) blocked.push('pull request is still a draft');
   for (const c of checkRuns) {
     if (c.status === 'completed' && FAILED_CONCLUSIONS.has(c.conclusion ?? '')) {
       blocked.push(`check failed: ${c.name} (${c.conclusion})`);
     }
   }
+  for (const s of commitStatuses) {
+    if (s.state === 'failure' || s.state === 'error') {
+      blocked.push(`status failed: ${s.context} (${s.state})`);
+    }
+  }
   if (pr.mergeableState === 'dirty') blocked.push('merge conflict with the base branch');
+  if (pr.mergeableState === 'unstable') blocked.push('required status check is failing (unstable)');
   if (pr.mergeableState === 'behind')
     blocked.push('branch is behind the base branch; rebase onto base');
   for (const user of outstandingChangeRequests(reviews))
@@ -188,9 +201,11 @@ export function evaluateMergeReadiness(
   if (blocked.length > 0) return { state: 'blocked', reasons: blocked };
 
   const pending: string[] = [];
-  if (checkRuns.length === 0 && !options.allowNoChecks)
+  if (checkRuns.length === 0 && commitStatuses.length === 0 && !options.allowNoChecks)
     pending.push('no check has reported on the head commit yet');
   for (const c of checkRuns) if (c.status !== 'completed') pending.push(`check running: ${c.name}`);
+  for (const s of commitStatuses)
+    if (s.state === 'pending') pending.push(`status pending: ${s.context}`);
   if (pr.mergeableState === 'unknown') pending.push('mergeability is being computed');
   return pending.length > 0
     ? { state: 'pending', reasons: pending }
@@ -234,6 +249,12 @@ function ghApi(method: string, route: string, fields: Record<string, string> = {
   return out.trim() ? JSON.parse(out) : {};
 }
 
+function ghApiPaginated(route: string): Json[] {
+  const out = gh(['api', '--paginate', '--slurp', route]);
+  const parsed = out.trim() ? JSON.parse(out) : [];
+  return Array.isArray(parsed) ? parsed : [parsed];
+}
+
 function repoSlug(): string {
   const url = execFileSync('git', ['remote', 'get-url', 'origin'], {
     cwd: repoRoot,
@@ -260,26 +281,38 @@ function readPull(repo: string, pr: number): Pull {
 }
 
 function readCheckRuns(repo: string, sha: string): CheckRunSnapshot[] {
-  const r = ghApi('GET', `repos/${repo}/commits/${sha}/check-runs?per_page=100`);
-  return (r.check_runs ?? []).map((c: Json) => ({
-    name: c.name,
-    status: c.status,
-    conclusion: c.conclusion,
+  const pages = ghApiPaginated(`repos/${repo}/commits/${sha}/check-runs?per_page=100`);
+  return pages.flatMap((page: Json) =>
+    (page?.check_runs ?? []).map((c: Json) => ({
+      name: c.name,
+      status: c.status,
+      conclusion: c.conclusion,
+    })),
+  );
+}
+
+function readCommitStatuses(repo: string, sha: string): CommitStatusSnapshot[] {
+  const r = ghApi('GET', `repos/${repo}/commits/${sha}/status`);
+  return (r?.statuses ?? []).map((s: Json) => ({
+    context: s.context ?? '',
+    state: s.state,
   }));
 }
 
 function readReviews(repo: string, pr: number): ReviewSnapshot[] {
-  const r = ghApi('GET', `repos/${repo}/pulls/${pr}/reviews?per_page=100`);
-  return (Array.isArray(r) ? r : []).map((x: Json) => ({
-    user: x.user?.login ?? '',
-    state: x.state,
-  }));
+  const pages = ghApiPaginated(`repos/${repo}/pulls/${pr}/reviews?per_page=100`);
+  return pages.flatMap((page: Json) =>
+    (Array.isArray(page) ? page : []).map((x: Json) => ({
+      user: x.user?.login ?? '',
+      state: x.state,
+    })),
+  );
 }
 
 /** Approvals the base branch's protection requires; 0 when it is unprotected or unreadable. */
 function requiredApprovals(repo: string, branch: string): number {
   try {
-    const p = ghApi('GET', `repos/${repo}/branches/${branch}/protection`);
+    const p = ghApi('GET', `repos/${repo}/branches/${encodeURIComponent(branch)}/protection`);
     return p.required_pull_request_reviews?.required_approving_review_count ?? 0;
   } catch {
     return 0;
@@ -333,6 +366,12 @@ async function finish(prArg: string | undefined, flags: Set<string>): Promise<nu
     console.error(USAGE);
     return 1;
   }
+  if (existsSync(path.join(repoRoot, '.npmrc'))) {
+    console.error(
+      'Refusing to run pr:finish: unexpected repository-root .npmrc detected (security issue #26). Inspect and remove it first.',
+    );
+    return 1;
+  }
   const { resolution, policy } = currentPolicy();
   if (!policy.autoPilot && !flags.has('--force')) {
     console.error(
@@ -358,6 +397,7 @@ async function finish(prArg: string | undefined, flags: Set<string>): Promise<nu
       pull,
       readCheckRuns(repo, pull.headSha),
       readReviews(repo, pr),
+      { commitStatuses: readCommitStatuses(repo, pull.headSha) },
     );
     if (readiness.state !== 'pending' || !flags.has('--wait') || Date.now() > deadline) break;
     console.log(`waiting: ${readiness.reasons.join('; ')}`);

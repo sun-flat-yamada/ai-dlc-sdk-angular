@@ -82,6 +82,12 @@ function main(argv: string[]): number {
     console.log(USAGE);
     return 0;
   }
+  if (existsSync(path.join(repoRoot, '.npmrc'))) {
+    console.error(
+      '[sandbox] Refusing to run: unexpected repository-root .npmrc detected (security issue #26). Inspect and remove it before running host commands.',
+    );
+    return 1;
+  }
   const args = devcontainerArgs(command, rest, repoRoot);
   if (args) {
     const [npx, prefix] = npxCommand();
