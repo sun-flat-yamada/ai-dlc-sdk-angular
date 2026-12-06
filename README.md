@@ -54,7 +54,7 @@ flowchart LR
 ## Quick start
 
 Everything runs in the bundled **sandbox** ([docs/sandbox.md](docs/sandbox.md)). The host needs only
-Docker and Node.js — no `npm ci` on the host. In VS Code, **Reopen in Container** does the same.
+Docker and Node.js (`22.22+`, `24.15+`, or `26+`) — no `npm ci` on the host. In VS Code, **Reopen in Container** does the same.
 
 ```bash
 npm run sandbox -- up            # build + start the sandbox (firewall, npm ci, Copilot CLI, Chromium)
@@ -125,7 +125,7 @@ mechanically. Details and rationale: [docs/input-format.md](docs/input-format.md
 | `npm run aidlc:check-openapi` | Standalone OpenAPI contract & `x-review` draft check (`openapi-review.md`) |
 | `npm run aidlc:validate-inputs` | Gate 0: `ui-bindings.yaml` ⇄ HTML ⇄ OpenAPI ⇄ `device-model.yaml` ⇄ requirements ⇄ Excel; writes `binding-matrix.md` (`safety-matrix.md`) |
 | `npm run aidlc:guard` | Boundary check against the baseline (`--revert`, `--snapshot`, `--baseline <ref>`) |
-| `npm run aidlc:gate` | Gates 0-4 (`--only build,unit`, `--json`) |
+| `npm run aidlc:gate` | Gates 0-4 (`--only build,unit`, `--mutation`, `--json`) |
 | `npm run aidlc:run` | Full loop (`--max-iterations N`, `--dry-run`, `--skip-post`, `--allow-dirty`, `--no-revert`) |
 | `npm run aidlc:reverse-doc` | Reverse design documents only |
 | `npm run aidlc:qcd` | QCD comparison report (`--run-id`) |

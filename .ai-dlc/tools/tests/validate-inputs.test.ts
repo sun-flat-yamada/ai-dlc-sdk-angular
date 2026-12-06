@@ -795,4 +795,44 @@ screens:
       ]),
     );
   });
+
+  it('rejects empty apiSpecs, handles multi-decl CSS, SAF-* requirement IDs, and {param} apiKey (issue #67)', async () => {
+    const { parseDeviceModel } = await import('../lib/device-model.js');
+    const { parseCss, parseRequirementIds } = await import('../lib/subsystem-cases.js');
+    const { apiKey } = await import('../lib/reverse-doc-render.js');
+
+    const errs: string[] = [];
+    parseDeviceModel(
+      {
+        device: 'test-dev',
+        state: { values: ['stopped', 'running'], source: { call: 'getState', path: 'state' } },
+        commands: {},
+      },
+      'device-model.yaml',
+      (_w, m) => errs.push(m),
+      () => undefined,
+    );
+    expect(errs.some((m) => /apiSpecs/.test(m))).toBe(true);
+
+    expect(parseCss('@btn { color: red; background-color: blue }')).toEqual([
+      {
+        selector: '@btn',
+        property: 'color',
+        value: 'red',
+        raw: '@btn { color: red; background-color: blue }',
+      },
+      {
+        selector: '@btn',
+        property: 'background-color',
+        value: 'blue',
+        raw: '@btn { color: red; background-color: blue }',
+      },
+    ]);
+
+    expect(parseRequirementIds('', 'See SAF-001 and FR-002')).toEqual(['SAF-001', 'FR-002']);
+    expect(parseRequirementIds('REQ-NET-001 (保存)')).toEqual(['REQ-NET-001']);
+
+    expect(apiKey('/api/v1/items/{id}')).toBe('items/{param}');
+    expect(apiKey('/api/v1/items/${itemId}')).toBe('items/{param}');
+  });
 });

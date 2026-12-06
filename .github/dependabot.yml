@@ -28,3 +28,11 @@ updates:
     commit-message:
       prefix: 'ci(deps)'
     labels: [dependencies, github-actions]
+
+  - package-ecosystem: docker
+    directory: /.devcontainer
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: 'build(deps)'
+    labels: [dependencies, docker]

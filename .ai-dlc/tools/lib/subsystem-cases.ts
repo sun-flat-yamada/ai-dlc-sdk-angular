@@ -96,13 +96,16 @@ export function hashCases(cases: readonly SubsystemCase[]): string {
   return createHash('sha256').update(JSON.stringify(cases)).digest('hex');
 }
 
-const REQUIREMENT_ID = /\bREQ-[A-Z0-9][A-Z0-9-]*[A-Z0-9]\b/g;
+export const REQUIREMENT_ID = /\b(?:REQ|SAF|FR|NFR|AC)-[A-Z0-9][A-Z0-9-]*[A-Z0-9]\b/g;
 
 /**
- * Requirement IDs of a case. The requirement ID column is split on commas, spaces and line breaks;
- * when it is empty, `REQ-…` IDs written in the notes are used (older workbooks).
+ * Requirement IDs of a case. Extracts known IDs (`REQ-…`, `SAF-…`, `FR-…`, `NFR-…`, `AC-…`) from
+ * the requirement ID column (ignoring parenthetical annotations) or falls back to splitting the
+ * column / scanning notes for older workbooks.
  */
 export function parseRequirementIds(column: string, notes = ''): string[] {
+  const fromColumn = [...column.matchAll(REQUIREMENT_ID)].map((m) => m[0]);
+  if (fromColumn.length) return [...new Set(fromColumn)];
   const listed = column
     .split(/[\s,、，;；/]+/u)
     .map((x) => x.trim())
@@ -172,9 +175,20 @@ export function parseApiMocks(text: string): ApiMockResponse[] {
 
 export function parseCss(text: string): CssExpectation[] {
   return splitLines(text).flatMap((line) => {
-    const block = /^(.+?)\s*\{\s*([\w-]+)\s*:\s*(.+?)\s*;?\s*\}$/.exec(line);
+    const block = /^(.+?)\s*\{\s*(.+?)\s*\}$/.exec(line);
     if (block) {
-      return [{ selector: block[1]!.trim(), property: block[2]!, value: block[3]!, raw: line }];
+      const selector = block[1]!.trim();
+      const parts = block[2]!
+        .split(';')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const decls: CssExpectation[] = [];
+      for (const part of parts) {
+        const d = /^([\w-]+)\s*:\s*(.+)$/.exec(part);
+        if (!d) return [];
+        decls.push({ selector, property: d[1]!, value: d[2]!.trim(), raw: line });
+      }
+      return decls;
     }
     const decl = /^([\w-]+)\s*:\s*(.+?)\s*;?$/.exec(line);
     return decl ? [{ property: decl[1]!, value: decl[2]!, raw: line }] : [];

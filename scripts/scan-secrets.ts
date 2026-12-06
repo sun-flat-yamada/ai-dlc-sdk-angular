@@ -7,7 +7,9 @@
  * Suppress a reviewed false positive by adding `secret-scan:allow` on the same line.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 interface Rule {
   id: string;
@@ -118,7 +120,9 @@ function main(): number {
     if (SKIP.some((re) => re.test(file))) continue;
     let size: number;
     try {
-      size = statSync(file).size;
+      const st = lstatSync(file);
+      if (!st.isFile()) continue;
+      size = st.size;
     } catch {
       continue; // deleted in the working tree
     }
@@ -135,4 +139,6 @@ function main(): number {
   return findings.length ? 1 : 0;
 }
 
-process.exitCode = main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main();
+}

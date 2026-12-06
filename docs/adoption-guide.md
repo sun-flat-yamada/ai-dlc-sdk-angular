@@ -101,7 +101,7 @@ Notes:
 - `npm run aidlc:init-check` fails with the exact `PROJECT_NODE_VERSION` to set when the project's Node
   does not fit its Angular (on Angular 12-13, Node 17+ also fails the build with
   `ERR_OSSL_EVP_UNSUPPORTED`).
-- The host launcher (`npm run sandbox`) still needs Node.js 22.18+ on the host. If the host's default
+- The host launcher (`npm run sandbox`) still needs Node.js `22.22+`, `24.15+`, or `26+` on the host. If the host's default
   Node is the project's old one, start the launcher with a newer Node (nvm, volta or fnm) for that command.
 - A Protractor or TSLint setup is kept as it is: the loop does not migrate the toolchain inside a feature.
 

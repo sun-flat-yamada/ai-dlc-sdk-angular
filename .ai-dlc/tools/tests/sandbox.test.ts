@@ -247,4 +247,19 @@ describe('sandbox definition', () => {
     expect(() => devcontainerArgs('exec', [], '/r')).toThrow(/needs a command/);
     expect(() => devcontainerArgs('nope', [], '/r')).toThrow(/Unknown command/);
   });
+
+  it('fixes UID ownership in entrypoint.sh for every named volume in devcontainer.json (issue #68)', () => {
+    const entrypoint = readFileSync(path.join(REPO_ROOT, '.devcontainer/entrypoint.sh'), 'utf8');
+    const volumeTargets = [...devcontainer.matchAll(/target=([^,"]+),type=volume/g)].map(
+      (m) => m[1]!,
+    );
+    expect(volumeTargets.length).toBeGreaterThanOrEqual(3);
+    for (const target of volumeTargets) {
+      const normalized = target.replace('/home/node/', '"/home/${user}/');
+      expect(
+        entrypoint.includes(target) || entrypoint.includes(normalized),
+        `entrypoint.sh should chown volume target ${target}`,
+      ).toBe(true);
+    }
+  });
 });

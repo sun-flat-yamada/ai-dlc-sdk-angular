@@ -22,7 +22,7 @@
 
 ### 2.1 前提コマンドの確認
 
-MCP 設定を有効化する前に、ホスト（または DevContainer サンドボックス内）で以下の 2 つが応答することを確認する。
+MCP 設定を有効化する前に、**ホスト側（Node.js 22/24 + Python 3.11+ 環境）** で以下の 2 つが応答することを確認する（同梱の `.devcontainer/Dockerfile` には `graphify-mcp` は未同梱であり、Dual-Node サンドボックス内では `PATH` 先頭が Node 14 になるため、`angular-cli` MCP をサンドボックス内で動かす場合は [kit/configs/mcp/](kit/configs/mcp/) と同様に `/usr/local/bin` の `npx` を優先して起動する）。
 
 ```bash
 # 1. Graphify MCP の確認（graphify-out/graph.json が生成済みであること）
@@ -96,7 +96,7 @@ flowchart LR
 4. Construction フェーズの Stage 3.5 `code-generation` では、**`plan-approval-guard` フック** が働き、Skill `ng12-01` 相当の実装計画を人間が「Approve」するまで `src/` への書き込みが機械的にブロックされる。
 5. Stage 2.9 `delivery-planning` で設定する `Construction Verification Command` には以下を指定する：
    ```bash
-   npm run aidlc:gate
+   npm run aidlc:gate -- --mutation
    ```
    これにより、Gate 0〜4（Dual-Node での Angular 12 本番ビルド・Lint・Karma カバレッジ・Excel 由来 Playwright＋ミューテーション検証）がすべてパスしない限り Unit 完了にならない。
 

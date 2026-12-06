@@ -64,7 +64,7 @@ sequenceDiagram
    - [kit/configs/dual-node-ng.sh](kit/configs/dual-node-ng.sh) を対象リポジトリの `scripts/dual-node-ng.sh` にコピーし、`chmod +x scripts/dual-node-ng.sh` を付与する。
    - 環境変数 `PROJECT_NODE_BIN`（または `nvm` / `fnm` のパス）で `scripts/dual-node-ng.sh version` を実行し、Angular CLI `12.2.x` と Node `14.x` / `16.x` が表示されることを確認する。
 2. **`karma.conf.js` への `json-summary` レポーター追加（必須）**:
-   - Angular 12 標準の `karma.conf.js` は HTML とコンソール要約しか出さず、Gate 3 が読む `coverage/<project>/coverage-summary.json` を出力しない。`karma.conf.js` の `coverageReporter.reporters` に `{ type: 'json-summary' }` を 1 行追加する（詳細は [第5章 §6](05-angular12-implementation-patterns.md)）。
+   - Angular 12 標準の `karma.conf.js` は HTML とコンソール要約しか出さず、Gate 3 が読む `coverage/<project>/coverage-summary.json` を出力しない。`karma.conf.js` の `coverageReporter.reporters` に `{ type: 'json-summary' }` を 1 行追加する（詳細は [第5章 §5](05-angular12-implementation-patterns.md)）。
    - サンドボックス内では `CHROME_BIN=/usr/local/bin/aidlc-chrome` が `--no-sandbox` を付与するため標準の `--browsers=ChromeHeadless` で動作する。サンドボックス外の CI 等で必要な場合は `customLaunchers: { ChromeHeadlessCI: { base: 'ChromeHeadless', flags: ['--no-sandbox', '--disable-gpu'] } }` を定義する。
 3. **既存テストのベースライン計測（Brownfield Test Baseline）**:
    ```bash
@@ -73,15 +73,27 @@ sequenceDiagram
    ```
    現時点での既存テスト件数・パス率・カバレッジ数値を控え、ここまでの環境設定のみを先にコミットする。
 
-### Step 0-2: キット（設定・Skills・MCP・`aidlc-workflows`）の配置
+### Step 0-2: SDK 本体導入・キット配置・Sandbox 起動
 
-[kit/README.md](kit/README.md) に従い、`kit/install.sh` で一括配置したうえで設定を反映する。
+[kit/README.md](kit/README.md) に従い、ホスト側（Node.js `22.22+` / `24.15+` / `26+` + Docker）で SDK 本体と Angular 12 キットを順に導入し、Sandbox を起動する。
 
-1. `bash docs/angular12-device-gui/kit/install.sh <target> --host claude,copilot,kiro` を実行し、全 8 Skills（`ng12-00`〜`ng12-07`）、`scripts/dual-node-ng.sh`、プロンプト集、設定雛形を配置する。
-2. ルートに `AGENTS.md`（Claude Code 併用の場合は `@AGENTS.md` と書いた `CLAUDE.md`、Copilot 併用の場合は `.github/copilot-instructions.md` に `copilot-instructions.ng12.md`）を配置する。
-3. `.ai-dlc/config/aidlc.config.yaml`（`aidlc:install` が Angular 12 用に自動生成済み）に、`aidlc.config.ng12.yaml` から `skills:`（`ng12-01`〜`ng12-05`）や `copilot.promptTemplate` 等をマージし、`boundary-policy.yaml` に `boundary-policy.ng12.yaml` を反映する。
-4. 使用する AI ツールに合わせて MCP 設定（[kit/configs/mcp/](kit/configs/mcp/)）を配置する（`graphify-mcp` と `NG_DISABLE_VERSION_CHECK=true npx -y @angular/cli@22.2.7 mcp --read-only --local-only` の 2 サーバー構成）。
-5. `aidlc-workflows` を利用する場合は `aidlc config --harness <claude|copilot|kiro|cursor> --project-dir . --yes` を実行後、`aidlc/spaces/default/memory/project.md` と `aidlc/spaces/default/memory/phases/construction.md` に本キットの [kit/configs/aidlc-memory/](kit/configs/aidlc-memory/) を反映する。
+1. **SDK 本体の導入（ホスト側で実行）**:
+   ```bash
+   npm run aidlc:install -- --target <target>
+   ```
+   これにより Angular 12 が自動検出され、`.ai-dlc/package.json` 隔離・`PROJECT_NODE_VERSION`・`aidlc.config.yaml`・`npm run aidlc:subsystem`・`.devcontainer/` が構成される。
+2. **Angular 12 キットの一括配置（ホスト側で実行）**:
+   `bash docs/angular12-device-gui/kit/install.sh <target> --host claude,copilot,kiro` を実行し、全 8 Skills（`ng12-00`〜`ng12-07`）、`scripts/dual-node-ng.sh`、プロンプト集、設定雛形を配置する。
+3. ルートに `AGENTS.md`（Claude Code 併用の場合は `@AGENTS.md` と書いた `CLAUDE.md`、Copilot 併用の場合は `.github/copilot-instructions.md` に `copilot-instructions.ng12.md`）を配置する。
+4. `.ai-dlc/config/aidlc.config.yaml`（Step 1 で自動生成済み）に、`.ai-dlc/ng12-kit/aidlc.config.ng12.yaml` から `skills:`（`ng12-01`〜`ng12-05`）や `copilot.promptTemplate` 等をマージし、`boundary-policy.yaml` に `boundary-policy.ng12.yaml` を反映する。
+5. 使用する AI ツールに合わせて MCP 設定（[kit/configs/mcp/](kit/configs/mcp/)）を配置する（`graphify-mcp` と `@angular/cli@22.2.7 mcp --read-only --local-only` の 2 サーバー構成）。
+6. `aidlc-workflows` を利用する場合は `aidlc config --harness <claude|copilot|kiro|cursor> --project-dir . --yes` を実行後、`aidlc/spaces/default/memory/project.md` と `aidlc/spaces/default/memory/phases/construction.md` に本キットの [kit/configs/aidlc-memory/](kit/configs/aidlc-memory/) を反映する。
+7. **Sandbox の起動（ホスト側で実行）**:
+   ```bash
+   cd <target>
+   npm run sandbox -- up
+   npm run sandbox -- shell   # 以降の npm run aidlc:* はすべてこの Sandbox シェル内で実行（または npm run sandbox -- exec ...）
+   ```
 
 ---
 
@@ -194,7 +206,7 @@ AI に [kit/prompts/02-aidlc-interactive.prompts.md](kit/prompts/02-aidlc-intera
 - **この時点での機械チェック**:
   ```bash
   # テストファイルが構文エラーなく全ケース収集されるか確認（まだ画面未実装なので実行自体は行わない）
-  npx playwright test --config .ai-dlc/tools/playwright.subsystem.config.ts --list
+  npm run aidlc:subsystem -- --list
   ```
   全 Excel ケース（例: `ST-DASH-001`〜`008`）が一覧に表示されることを確認する。これにより、後続の実装ステップは「人間が定義した具体的なゴール」に向かって迷わず進むことができる。
 
@@ -223,14 +235,14 @@ AI に **プロンプト 2-3**（Skill `ng12-02-dashboard-action-impl`）を実�
 
 ### Step 4-2: Gate 1〜4 の段階実行と Skill `ng12-04` による自律修復
 
-以下の順序でゲートを実行する（`npm run aidlc:gate` で一括実行可能）。いずれかで失敗した場合は **プロンプト 2-4（Skill `ng12-04-self-healing-fix`）** に失敗ログを渡して最小差分で修復させる。
+以下の順序でゲートを実行する（`npm run aidlc:gate -- --mutation` で一括実行可能）。いずれかで失敗した場合は **プロンプト 2-4（Skill `ng12-04-self-healing-fix`）** に失敗ログを渡して最小差分で修復させる。
 
 | ゲート順序 | 実行コマンド | 合格基準 | よくある失敗と AI の修復方針（Skill `ng12-04`） |
 | --- | --- | --- | --- |
 | **Gate 1**<br/>境界保護 | `npm run aidlc:guard` | 5 ゾーン違反 0 件、`node_modules` 改変なし | **[分類 B]** `immutable` ファイルを編集していた場合は自動 Revert されるため、`rebuildable` 側でアダプタを書くか既存公開 API に合わせる |
 | **Gate 2**<br/>本番ビルド & Lint | `bash scripts/dual-node-ng.sh build --configuration production`<br/>`bash scripts/dual-node-ng.sh lint` | エラー 0 件、バンドルサイズ予算内 | **[分類 R/D]** Angular 14+ 構文混入、`strictTemplates` 型不一致、未使用変数、SCSS トークン未定義の修正 |
 | **Gate 3**<br/>単体テスト & カバレッジ | `bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadless` | 全 spec 合格、`coverage-summary.json` が閾値（Statements 80% / Branches 70% / Functions 80% / Lines 80%）以上 | **[分類 A/D]** 異常系分岐（400/503）や確認ダイアログキャンセル時の単体テスト追加、`OnPush` の変更検知反映漏れ修正 |
-| **Gate 4**<br/>最終品質ゲート | `npm run aidlc:gate -- --only subsystem` | ① Excel SHA-256 一致<br/>② AST 構造検査合格<br/>③ Playwright 全ケース PASS（Skip 0）<br/>④ 実行時 `aidlc-verified` 全記録<br/>⑤ **6 種ブラウザミューテーション検査で全 `expectedUi` アサーションがミュータントを殺傷** | **[分類 D/A/T]** 画面文言不一致・ペイロード不一致は実装側を修正。ミューテーション生存（`toBeVisible()` 等の弱い検証）は `toHaveText()` / `toHaveValue()` / `toBeDisabled()` へ厳密化（※期待値自体の変更は厳禁） |
+| **Gate 4**<br/>最終品質ゲート | `npm run aidlc:gate -- --only subsystem --mutation` | ① Excel SHA-256 一致<br/>② AST 構造検査合格<br/>③ Playwright 全ケース PASS（Skip 0）<br/>④ 実行時 `aidlc-verified` 全記録<br/>⑤ **6 種ブラウザミューテーション検査で全 `expectedUi` アサーションがミュータントを殺傷** | **[分類 D/A/T]** 画面文言不一致・ペイロード不一致は実装側を修正。ミューテーション生存（`toBeVisible()` 等の弱い検証）は `toHaveText()` / `toHaveValue()` / `toBeDisabled()` へ厳密化（※期待値自体の変更は厳禁） |
 
 ### Step 4-3: Graphify コードグラフの増分更新
 

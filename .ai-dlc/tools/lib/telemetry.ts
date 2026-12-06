@@ -133,14 +133,7 @@ export function parseUsageFile(text: string): UsageRecord | undefined {
   } catch {
     return undefined;
   }
-  const totals: Required<UsageRecord> = {
-    aiCredits: 0,
-    premiumRequests: 0,
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheTokens: 0,
-    reasoningTokens: 0,
-  };
+  const totals: UsageRecord = {};
   const keyMap: [RegExp, keyof UsageRecord][] = [
     [/^(ai_?credits?|aiCredits?|credits)$/i, 'aiCredits'],
     [/^premium_?requests?$/i, 'premiumRequests'],
@@ -149,14 +142,14 @@ export function parseUsageFile(text: string): UsageRecord | undefined {
     [/^cache(_?read|_?write|d)?_?tokens?$/i, 'cacheTokens'],
     [/^reasoning_?tokens?$/i, 'reasoningTokens'],
   ];
-  const sum = (node: unknown, into: Required<UsageRecord>, depth = 0): boolean => {
+  const sum = (node: unknown, into: UsageRecord, depth = 0): boolean => {
     if (depth > 8 || node === null || typeof node !== 'object') return false;
     let found = false;
     for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
       if (typeof value === 'number') {
         const match = keyMap.find(([re]) => re.test(key));
         if (match) {
-          into[match[1]] += value;
+          into[match[1]] = (into[match[1]] ?? 0) + value;
           found = true;
         }
       } else if (sum(value, into, depth + 1)) {

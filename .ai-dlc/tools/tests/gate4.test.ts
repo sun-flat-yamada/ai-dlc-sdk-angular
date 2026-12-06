@@ -213,12 +213,12 @@ describe('mutation check (issue #18)', () => {
     });
   });
 
-  it('counts lines a failed test never reached as detected', () => {
+  it('does not credit unevaluated lines as detected when a test fails before reaching them (issue #66)', () => {
     const r = mutationSurvivors(
       [CASE],
       [result('[ST-1] t', 'failed', [[EVALUATED_ANNOTATION, 'ST-1:ui:0']])],
     );
-    expect(r.survivors.map((s) => s.index)).toEqual([0]);
+    expect(r.survivors.map((s) => s.index)).toEqual([0, 1]);
   });
 
   it('lists the mutants in the configuration', () => {
@@ -365,5 +365,36 @@ qcd: { humanHourlyRate: 1, aiCreditUnitCost: 1 }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it('catches aliased kit imports, namespace @playwright/test imports, and test.describe.skip (issue #66)', () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), 'aidlc-ast-bypass-'));
+    try {
+      const f = path.join(tmp, 'bypass.spec.ts');
+      writeFileSync(
+        f,
+        `import * as pw from '@playwright/test';
+import { loadCase as lc, expectUi as eu } from '../../../tools/subsystem-kit';
+pw.test.describe.skip('s', () => {
+  pw.test('[ST-1] x', async ({ page }) => {
+    const c = lc('ST-1');
+    eu(c, 0, async () => { await pw.expect(page.locator('x')).toHaveText('ok'); });
+  });
+});
+`,
+      );
+      const rep = analyzeGeneratedTests(tmp, [f], [CASE]);
+      const msgs = rep.problems.map((p) => p.message).join('\n');
+      expect(msgs).toMatch(/Namespace import from @playwright\/test/);
+      expect(msgs).toMatch(/describe\.skip/);
+      expect(msgs).toMatch(/`expectUi\(…\)` must be awaited/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('orders boundary before inputs in GATE_ORDER so corrupted inputs still trigger boundary revert (issue #66)', async () => {
+    const { GATE_ORDER } = await import('../gate-runner.js');
+    expect(GATE_ORDER.indexOf('boundary')).toBeLessThan(GATE_ORDER.indexOf('inputs'));
   });
 });

@@ -34,7 +34,7 @@
 
 1. **Graphify コードグラフ優先探索（Grep より先にグラフを引く）**:
    - `graphify-out/graph.json`（または `graphify-mcp`）が存在する場合、闇雲に `grep` や大量ファイルの `Read` を行わず、最初に `query_graph` / `get_neighbors` / `shortest_path`（または CLI `graphify explain` / `graphify affected`）で対象シンボルの定義位置と呼び出し元（Blast Radius）を特定し、該当行のみを開くこと。
-   - TypeScript コードを変更・追加した後は、完了前に `graphify update .` を実行して AST グラフを最新化すること。
+   - `graphify` CLI と `graphify-out/graph.json` が導入されている環境では、TypeScript コードを変更・追加した完了前に `command -v graphify >/dev/null && [ -f graphify-out/graph.json ] && graphify update . || true` で AST グラフを最新化すること（未導入のサンドボックス内ではスキップしてよい）。
    - **注意**: Graphify の `--code-only` グラフには `.html` テンプレートと OpenAPI `.yaml` は含まれない。テンプレート構造は実 HTML ファイル、API 仕様は `.ai-dlc/inputs/api-specs/*.openapi.yaml` を直接確認すること。
 
 2. **Angular CLI MCP（`angular-cli`）の使用制限**:

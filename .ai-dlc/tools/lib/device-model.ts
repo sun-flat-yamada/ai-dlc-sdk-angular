@@ -30,6 +30,7 @@ import {
   type OperationInfo,
   checkOpenApiDraft,
   enumOf,
+  errorCodeEnumsForStatus,
   findOperationForRequest,
   loadOperationsFromDoc,
   schemaAtPath,
@@ -237,6 +238,9 @@ export function parseDeviceModel(
   };
 
   if (!model.device) err(loc('device'), 'declare `device: <kebab-case-id>`');
+  if (!model.apiSpecs.length) {
+    err(loc('apiSpecs'), 'declare at least one OpenAPI spec in `apiSpecs:`');
+  }
 
   const state = isObj(raw['state']) ? raw['state'] : null;
   if (!state) {
@@ -561,6 +565,21 @@ export function validateDeviceModel(input: {
     }
   }
 
+  if (bindings) {
+    const modelSpecFiles = new Set(
+      model.apiSpecs.map((s) => path.resolve(resolveSpecPath(paths, s))),
+    );
+    for (const bSpec of bindings.apiSpecs) {
+      const bFile = path.resolve(path.join(paths.inputs.apiSpecs, bSpec));
+      if (!modelSpecFiles.has(bFile)) {
+        err(
+          `${relModel}#apiSpecs`,
+          `ui-bindings.yaml declares apiSpec "${bSpec}" which is missing from device-model.yaml apiSpecs`,
+        );
+      }
+    }
+  }
+
   if (openApiDocs.length > 0) {
     // Run device-GUI OpenAPI contract checks (missing operationId, empty responses, error `code`,
     // bounded request numbers, x-review). Skip only duplicate operationId errors already emitted above.
@@ -632,6 +651,20 @@ export function validateDeviceModel(input: {
           warn(`${relModel}#errors.${kind}`, `no operation in apiSpecs declares HTTP ${code}`);
         }
       }
+      if (e.codes.length > 0 && e.http.length > 0) {
+        const declaredErrorCodes = errorCodeEnumsForStatus(openApiDocs, e.http);
+        if (declaredErrorCodes.length > 0) {
+          const declaredSet = new Set(declaredErrorCodes);
+          for (const c of e.codes) {
+            if (!declaredSet.has(c)) {
+              err(
+                `${relModel}#errors.${kind}.codes`,
+                `error code "${c}" is not in the OpenAPI HTTP ${e.http.join('/')} error \`code\` enum [${declaredErrorCodes.join(', ')}]`,
+              );
+            }
+          }
+        }
+      }
     }
     for (const op of operations.values()) {
       if (op.method !== 'GET' && !op.shared && !model.commands.has(op.operationId)) {
@@ -650,7 +683,7 @@ export function validateDeviceModel(input: {
     let stateShown = false;
 
     for (const [screenId, screen] of Object.entries(bindings.screens)) {
-      const screenIds = new Set([...Object.keys(screen.elements), ...screen.static]);
+      const elementIds = new Set(Object.keys(screen.elements));
       const whereScreen = (suffix = '') => `${relBindings}#screens.${screenId}${suffix}`;
 
       if (screen.onEnter?.call && model.commands.has(screen.onEnter.call)) {
@@ -658,6 +691,14 @@ export function validateDeviceModel(input: {
           whereScreen('.onEnter.call'),
           `${screen.onEnter.call} is a device command and must only be triggered by on.press, never onEnter`,
         );
+      }
+      for (const errKind of Object.keys(screen.onEnter?.errors ?? {})) {
+        if (!validErrorKinds.has(errKind)) {
+          err(
+            whereScreen(`.onEnter.errors.${errKind}`),
+            `error kind "${errKind}" is neither a built-in ApiError kind nor declared in device-model.yaml errors`,
+          );
+        }
       }
 
       for (const [elId, el] of Object.entries(screen.elements)) {
@@ -805,10 +846,10 @@ export function validateDeviceModel(input: {
                 `${cmd.operationId} requires confirmation: add \`confirm: { dialog: <ui-id>, message: "<verbatim>" }\``,
               );
             } else {
-              if (!screenIds.has(c.dialog)) {
+              if (!elementIds.has(c.dialog)) {
                 err(
                   `${at}.on.${event}.confirm.dialog`,
-                  `"${c.dialog}" is not an element of screen ${screenId}`,
+                  `"${c.dialog}" is not a bound element in screens.${screenId}.elements (cannot be static or missing)`,
                 );
               }
               if (!c.message?.trim()) {
@@ -824,6 +865,12 @@ export function validateDeviceModel(input: {
               for (const [otherId, otherEl] of Object.entries(screen.elements)) {
                 for (const [otherEv, otherAct] of Object.entries(otherEl.on ?? {})) {
                   if (!otherAct) continue;
+                  if (otherAct.confirms === elId && otherAct.cancels === elId) {
+                    err(
+                      whereScreen(`.elements.${otherId}.on.${otherEv}`),
+                      `element "${otherId}" cannot both confirm and cancel "${elId}"`,
+                    );
+                  }
                   if (otherAct.confirms === elId) {
                     if (otherEv === 'press') {
                       hasPressConfirm = true;

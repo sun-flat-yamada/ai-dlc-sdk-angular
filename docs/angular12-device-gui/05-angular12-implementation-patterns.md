@@ -144,7 +144,7 @@ export class DeviceControlApiService {
 ```typescript
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit } from '@angular/core';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
-import { BehaviorSubject, EMPTY, Observable, Subject, combineLatest, timer } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subject, combineLatest, merge, timer } from 'rxjs';
 import {
   catchError,
   exhaustMap,
@@ -206,6 +206,7 @@ export class DeviceDashboardPageComponent implements OnInit, OnDestroy {
   private readonly actionTrigger$ = new Subject<DeviceActionType>();
   private readonly saveSetpointTrigger$ = new Subject<void>();
   private readonly retryTrigger$ = new Subject<void>();
+  private readonly refreshTrigger$ = new Subject<void>();
   private readonly destroy$ = new Subject<void>();
 
   readonly vm$: Observable<DashboardViewModel>;
@@ -310,7 +311,7 @@ export class DeviceDashboardPageComponent implements OnInit, OnDestroy {
   }
 
   private startPolling(): void {
-    this.retryTrigger$
+    merge(this.retryTrigger$, this.refreshTrigger$)
       .pipe(
         startWith(undefined),
         switchMap(() =>
@@ -512,6 +513,17 @@ it('executes start action and updates badge to 運転中 (ST-DASH-002)', fakeAsy
   expect(actReq.request.method).toBe('POST');
   expect(actReq.request.body).toEqual({ action: 'start' });
   actReq.flush({ runState: 'running', acceptedAt: '2026-12-01T00:00:00Z' });
+
+  // DP-03: refreshTrigger$.next() により装置実状態を再取得する GET を応答させる
+  const refreshReq = httpMock.expectOne('/api/v1/device/dashboard/summary');
+  refreshReq.flush({
+    runState: 'running',
+    interlockLocked: false,
+    chamberTempC: 25.0,
+    pressureKpa: 101.3,
+    targetTempC: 80.0,
+    activeAlarms: [],
+  });
   fixture.detectChanges();
 
   const badge = fixture.nativeElement.querySelector('[data-ui-id="run-state-badge"]') as HTMLElement;

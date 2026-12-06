@@ -176,17 +176,21 @@ export function parseLcov(text: string): CoverageSummary {
   };
 }
 
-/** Karma's final counts (`TOTAL: 1 FAILED, 12 SUCCESS` or `Executed 13 of 13 SUCCESS`). */
-export function parseKarmaTotals(output: string): { passed: number; failed: number } | undefined {
+/** Karma's final counts (`TOTAL: 1 FAILED, 12 SUCCESS` or `Executed 13 of 13 (skipped 2) SUCCESS`). */
+export function parseKarmaTotals(
+  output: string,
+): { passed: number; failed: number; skipped: number } | undefined {
   const text = stripAnsi(output);
+  const skippedMatch = [...text.matchAll(/\(skipped\s+(\d+)\)/g)].at(-1);
+  const skipped = skippedMatch ? Number(skippedMatch[1]) : 0;
   const total = [...text.matchAll(/TOTAL:\s*(?:(\d+) FAILED,?\s*)?(\d+) SUCCESS/g)].at(-1);
-  if (total) return { passed: Number(total[2]), failed: Number(total[1] ?? 0) };
+  if (total) return { passed: Number(total[2]), failed: Number(total[1] ?? 0), skipped };
   const executed = [
     ...text.matchAll(/Executed (\d+) of \d+(?: \((\d+) FAILED\))?.*?(?:SUCCESS|ERROR|FAILED)/g),
   ].at(-1);
   if (!executed) return undefined;
   const failed = Number(executed[2] ?? 0);
-  return { passed: Number(executed[1]) - failed, failed };
+  return { passed: Number(executed[1]) - failed, failed, skipped };
 }
 
 /** Karma (Jasmine) failures: `<browser> <suite> <spec> FAILED` and the first message line under it. */
@@ -236,6 +240,22 @@ interface PwSuite {
     }[];
   }[];
   suites?: PwSuite[];
+}
+
+/** Top-level errors recorded in Playwright's JSON report (e.g. spec syntax/import errors). */
+export function parsePlaywrightErrors(json: string): GateFailure[] {
+  const report = JSON.parse(json) as {
+    errors?: { message?: string; location?: { file?: string; line?: number } }[];
+  };
+  return (report.errors ?? []).slice(0, MAX_FAILURES).map((e) => ({
+    where: e.location?.file
+      ? `${e.location.file}${e.location.line ? `:${e.location.line}` : ''}`
+      : 'playwright',
+    message: stripAnsi(e.message ?? 'Playwright report error')
+      .split('\n')
+      .slice(0, 4)
+      .join('\n'),
+  }));
 }
 
 export function parsePlaywrightReport(json: string): PlaywrightTestResult[] {

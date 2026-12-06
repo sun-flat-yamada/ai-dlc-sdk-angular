@@ -155,16 +155,21 @@ export function calculateQcd(run: RunRecord, human: HumanBaseline, config: Aidlc
     ...run.postProcess,
   ];
   const realCalls = calls.filter((c) => !c.dryRun);
-  const withUsage = realCalls.filter((c) => c.usage);
+  const withTokens = realCalls.filter(
+    (c) => c.usage?.inputTokens !== undefined && c.usage?.outputTokens !== undefined,
+  );
+  const withCredits = realCalls.filter(
+    (c) => c.usage?.aiCredits !== undefined || c.usage?.premiumRequests !== undefined,
+  );
   const sum = (f: (c: CopilotCallRecord) => number) => calls.reduce((s, c) => s + f(c), 0);
-  const aiCredits = withUsage.length
-    ? withUsage.reduce((s, c) => s + (c.usage?.aiCredits ?? 0), 0)
+  const aiCredits = withCredits.some((c) => c.usage?.aiCredits !== undefined)
+    ? withCredits.reduce((s, c) => s + (c.usage?.aiCredits ?? 0), 0)
     : null;
-  const premiumRequests = withUsage.length
-    ? withUsage.reduce((s, c) => s + (c.usage?.premiumRequests ?? 0), 0)
+  const premiumRequests = withCredits.some((c) => c.usage?.premiumRequests !== undefined)
+    ? withCredits.reduce((s, c) => s + (c.usage?.premiumRequests ?? 0), 0)
     : null;
-  const tokensAreEstimated = withUsage.length !== calls.length;
-  const creditsAreIncomplete = withUsage.length !== realCalls.length;
+  const tokensAreEstimated = withTokens.length !== calls.length;
+  const creditsAreIncomplete = withCredits.length !== realCalls.length;
   const inputTokens = sum((c) => c.usage?.inputTokens ?? c.estimatedInputTokens);
   const outputTokens = sum((c) => c.usage?.outputTokens ?? c.estimatedOutputTokens);
   const aiCost =

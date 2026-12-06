@@ -73,8 +73,9 @@ npm run aidlc:guard
 bash scripts/dual-node-ng.sh build --configuration production
 bash scripts/dual-node-ng.sh lint
 bash scripts/dual-node-ng.sh test --watch=false --code-coverage --browsers=ChromeHeadless
-npx playwright test --config .ai-dlc/tools/playwright.subsystem.config.ts
-graphify update .
+npm run aidlc:subsystem
+# Graphify を導入している場合のみ AST グラフを更新
+command -v graphify >/dev/null && [ -f graphify-out/graph.json ] && graphify update . || true
 ```
 
 カバレッジ基準: Statements ≥ 80%, Branches ≥ 70%, Functions ≥ 80%, Lines ≥ 80%。
