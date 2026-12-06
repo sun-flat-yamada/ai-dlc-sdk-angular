@@ -85,7 +85,7 @@ describe('explainReferenceRemovals (issue #20)', () => {
         {
           path: ROUTES,
           baseline: routes,
-          current: routesWithoutLegacy(routes).replace("  { path: '**', redirectTo: '' },\n", ''),
+          current: routesWithoutLegacy(routes).replace(/.*path: '\*\*'.*\n?/, ''),
         },
       ],
       deleted,

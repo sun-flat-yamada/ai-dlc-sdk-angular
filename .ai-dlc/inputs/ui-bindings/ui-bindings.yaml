@@ -36,13 +36,14 @@ screens:
         map: { up: 'リンク: 接続', down: 'リンク: 切断' }
       dhcp-toggle:
         kind: toggle
+        description: When toggled on, restore any invalid static IPv4 controls to their last valid fetched values before disabling them; editing in saved state transitions back to editing and clears status-message
         bind: body.dhcp
-        enabledWhen: "state == 'editing'"
+        enabledWhen: "state == 'editing' || state == 'saved'"
       ip-address:
         kind: input
         bind: body.address
         validate: ipv4
-        enabledWhen: "state == 'editing' && !form.dhcp"
+        enabledWhen: "(state == 'editing' || state == 'saved') && !form.dhcp"
       ip-address-error:
         kind: text
         description: Shows the local validation message or fieldErrors.address from HTTP 400
@@ -51,7 +52,7 @@ screens:
         kind: input
         bind: body.subnetMask
         validate: ipv4
-        enabledWhen: "state == 'editing' && !form.dhcp"
+        enabledWhen: "(state == 'editing' || state == 'saved') && !form.dhcp"
       subnet-mask-error:
         kind: text
         visibleWhen: "form.subnetMask.invalid || response.fieldErrors.subnetMask"
@@ -59,20 +60,22 @@ screens:
         kind: input
         bind: body.gateway
         validate: ipv4
-        enabledWhen: "state == 'editing' && !form.dhcp"
+        enabledWhen: "(state == 'editing' || state == 'saved') && !form.dhcp"
       gateway-error:
         kind: text
         visibleWhen: "form.gateway.invalid || response.fieldErrors.gateway"
       status-message:
         kind: text
-        description: 'message.saved = "保存しました" (message--success), message.busy = "機器が動作中のため保存できません" (message--warning), message.loadFailed / message.failed = "通信に失敗しました" (message--error)'
+        description: 'message.saved = "保存しました" (message--success), message.busy = "機器が動作中のため保存できません" (message--warning), message.loadFailed / message.failed = "通信に失敗しました" (message--error). Cleared when the user edits a field in saved state.'
       cancel-button:
         kind: button
+        description: Always enabled (including in error state after initial load failure so the operator can return home and reopen to retry)
         on:
           press: { navigate: / }
       save-button:
         kind: button
-        enabledWhen: "state == 'editing' && form.valid && device.isOperable"
+        description: Submits form.getRawValue() (including the last valid values of disabled fields when dhcp is true). On success, applies the returned Ipv4Settings (or re-reads via getIpv4Settings) and stays editable in saved state; editing any control returns to editing.
+        enabledWhen: "(state == 'editing' || state == 'saved') && form.valid && device.isOperable"
         on:
           press:
             call: putIpv4Settings

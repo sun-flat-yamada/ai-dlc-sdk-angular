@@ -43,12 +43,40 @@ describe('validateInputs', () => {
     writeFileSync(file, next, 'utf8');
   };
 
-  it('accepts the sample inputs without errors or warnings', () => {
-    const { findings, bindings, operations } = validateInputs(resolvePaths(REPO_ROOT));
-    expect(findings).toEqual([]);
+  it('accepts the sample inputs without errors', () => {
+    const paths = resolvePaths(REPO_ROOT);
+    const { findings, bindings, operations } = validateInputs(paths);
+    expect(findings.filter((f) => f.level === 'error')).toEqual([]);
+    if (existsSync(paths.subsystemCases)) {
+      expect(findings).toEqual([]);
+    }
     const matrix = renderBindingMatrix(bindings!, operations);
     expect(matrix).toContain('`save-button`');
     expect(matrix).toContain('PUT /network/ipv4');
+  });
+
+  it('warns when Excel workbooks exist but subsystem-cases.json is missing or stale (issue #44)', async () => {
+    const paths = setup();
+    // Missing subsystem-cases.json while sample .xlsx exists
+    const missingWarnings = validateInputs(paths)
+      .findings.filter((f) => f.level === 'warning')
+      .map((f) => f.message);
+    expect(missingWarnings).toEqual(
+      expect.arrayContaining([expect.stringMatching(/subsystem-cases\.json is missing/)]),
+    );
+
+    // Stale subsystem-cases.json (older than .xlsx)
+    await writeCases(paths, () => {});
+    const xlsxFile = path.join(paths.inputs.subsystemTests, 'ST-NET-network-settings.xlsx');
+    const future = new Date(Date.now() + 60_000);
+    const { utimesSync } = await import('node:fs');
+    utimesSync(xlsxFile, future, future);
+    const staleWarnings = validateInputs(paths)
+      .findings.filter((f) => f.level === 'warning')
+      .map((f) => f.message);
+    expect(staleWarnings).toEqual(
+      expect.arrayContaining([expect.stringMatching(/subsystem-cases\.json is older than/)]),
+    );
   });
 
   it('detects unknown operations, request fields, states and response paths', () => {

@@ -39,7 +39,15 @@ export type PanelButtonVariant = 'primary' | 'secondary' | 'danger';
       background: var(--panel-color-primary);
     }
     .panel-button--danger {
-      background: var(--panel-color-danger);
+      background: var(--panel-color-danger-bg, var(--panel-color-danger));
+    }
+    .panel-button:active:not(:disabled) {
+      filter: brightness(0.85);
+      transform: scale(0.98);
+    }
+    .panel-button:focus-visible {
+      outline: 3px solid var(--panel-color-text);
+      outline-offset: 2px;
     }
     .panel-button:disabled {
       opacity: 0.4;

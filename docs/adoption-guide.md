@@ -11,11 +11,14 @@ git clone https://github.com/sun-flat-yamada/ai-dlc-sdk-angular.git
 cd ai-dlc-sdk-angular && npm ci --ignore-scripts
 npm run aidlc:install -- --target ../your-panel-app --dry-run
 npm run aidlc:install -- --target ../your-panel-app          # add --with-sample to copy the sample inputs
-cd ../your-panel-app && npm run sandbox -- up                # builds the sandbox, runs npm ci inside it
+cd ../your-panel-app && npm run sandbox -- up                # builds the sandbox and syncs dependencies inside it
 ```
 
 The installer copies the sandbox (`.devcontainer/`, `scripts/sandbox.ts`) together with the harness,
-never overwrites existing files without `--force` and never touches `src/`. From here on every command
+never overwrites existing files without `--force` and never touches `src/`. On the first `sandbox -- up`
+after `aidlc:install` adds harness devDependencies to `package.json`, the sandbox automatically syncs
+`package-lock.json` via `npm install` if `npm ci` detects a lockfile mismatch (commit the updated
+`package-lock.json` afterwards so subsequent runs use strict `npm ci`). From here on every command
 runs in the target's sandbox: `npm run sandbox -- shell`, or **Reopen in Container** in VS Code.
 If your project needs extra hosts (private npm registry, internal APIs) add them to
 `.devcontainer/allowed-domains.txt` — see [sandbox.md](sandbox.md).
@@ -28,8 +31,12 @@ If your project needs extra hosts (private npm registry, internal APIs) add them
 2. **`.ai-dlc/references/`** — replace the sample documents with your architecture, the public API of
    reusable modules (signatures + usage), device constraints and test conventions. Keep them short and
    factual: they are injected into every prompt.
-3. **`aidlc.config.yaml`** — Angular project name, gate commands (match your `package.json`), coverage
-   file and thresholds, Copilot CLI permissions, QCD unit costs.
+3. **`aidlc.config.yaml` & `angular.json` coverage reporter** — verify the Angular project name, gate
+   commands (match your `package.json`), coverage file and thresholds, Copilot CLI permissions, and QCD
+   unit costs. For Angular 21+ (`@angular/build:unit-test` with Vitest), ensure `@vitest/coverage-v8` is
+   installed and `"coverageReporters": ["text", "json-summary"]` is configured in `angular.json` so Gate 3
+   can read `coverage/<project>/coverage-summary.json` (Karma / Jest projects fall back to text summary or
+   `lcov.info`).
 4. **`playwright.subsystem.config.ts`** — dev-server command (Gate 4 picks the port itself).
 5. **Replacing `deletable` code** — `extensible` files are append-only, except for the parts that only
    reference `deletable` files deleted in the same change (`removeReferencesToDeleted: true` in
@@ -47,7 +54,8 @@ If your project needs extra hosts (private npm registry, internal APIs) add them
 
 Put requirements, design HTML/CSS (with `data-ui-id`), OpenAPI (with `operationId`), `ui-bindings.yaml`,
 the Excel test specification and `human-qcd.json` into `.ai-dlc/inputs/`. Iterate on
-`npm run aidlc:validate-inputs` until it reports 0 errors and review `binding-matrix.md` with the team.
+`npm run aidlc:parse-excel && npm run aidlc:validate-inputs` until it reports 0 errors and review
+`binding-matrix.md` with the team.
 
 ## 4. Run (inside the sandbox)
 
