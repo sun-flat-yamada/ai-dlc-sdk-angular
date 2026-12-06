@@ -7,7 +7,7 @@
  * Suppress a reviewed false positive by adding `secret-scan:allow` on the same line.
  */
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -118,16 +118,20 @@ function main(): number {
   let scanned = 0;
   for (const file of listFiles()) {
     if (SKIP.some((re) => re.test(file))) continue;
-    let size: number;
+    let fd: number;
     try {
-      const st = lstatSync(file);
-      if (!st.isFile()) continue;
-      size = st.size;
+      fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     } catch {
-      continue; // deleted in the working tree
+      continue; // deleted, unreadable, or symlink
     }
-    if (size > MAX_BYTES) continue;
-    const text = readFileSync(file, 'utf8');
+    let text: string;
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile() || st.size > MAX_BYTES) continue;
+      text = readFileSync(fd, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
     if (text.includes('\u0000')) continue; // binary
     scanned++;
     findings.push(...scanText(file, text));
