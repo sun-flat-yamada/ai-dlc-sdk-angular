@@ -6,7 +6,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-npm ci --no-audit --no-fund
+if [ -f package-lock.json ]; then
+  if ! npm ci --no-audit --no-fund; then
+    echo "[install-deps] npm ci failed (package-lock.json out of sync after aidlc:install?); falling back to npm install." >&2
+    echo "[install-deps] Commit the updated package-lock.json so subsequent runs use strict npm ci." >&2
+    npm install --no-audit --no-fund
+  fi
+else
+  npm install --no-audit --no-fund
+fi
 
 if [ -f .ai-dlc/package.json ]; then
   (

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -43,12 +43,52 @@ describe('validateInputs', () => {
     writeFileSync(file, next, 'utf8');
   };
 
-  it('accepts the sample inputs without errors or warnings', () => {
+  it('accepts the sample inputs without errors (warns only when subsystem-cases.json is absent)', () => {
     const { findings, bindings, operations } = validateInputs(resolvePaths(REPO_ROOT));
-    expect(findings).toEqual([]);
+    expect(findings.filter((f) => f.level === 'error')).toEqual([]);
+    const nonExcelWarnings = findings.filter(
+      (f) => !f.message.includes('subsystem-cases.json not found'),
+    );
+    expect(nonExcelWarnings).toEqual([]);
     const matrix = renderBindingMatrix(bindings!, operations);
     expect(matrix).toContain('`save-button`');
     expect(matrix).toContain('PUT /network/ipv4');
+  });
+
+  it('warns when Excel workbooks exist without subsystem-cases.json or are newer than it (issue #44)', () => {
+    const paths = setup();
+    const missingWarnings = validateInputs(paths)
+      .findings.filter((f) => f.level === 'warning')
+      .map((f) => f.message);
+    expect(missingWarnings).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/subsystem-cases\.json not found for ST-NET-network-settings\.xlsx/),
+      ]),
+    );
+    mkdirSync(path.dirname(paths.subsystemCases), { recursive: true });
+    writeFileSync(
+      paths.subsystemCases,
+      JSON.stringify({
+        schemaVersion: 1,
+        generatedAt: '2020-01-01T00:00:00.000Z',
+        sources: [],
+        casesSha256: '',
+        cases: [],
+        warnings: [],
+      }),
+      'utf8',
+    );
+    const xlsxPath = path.join(paths.inputs.subsystemTests, 'ST-NET-network-settings.xlsx');
+    const future = new Date(Date.now() + 60_000);
+    utimesSync(xlsxPath, future, future);
+    const staleWarnings = validateInputs(paths)
+      .findings.filter((f) => f.level === 'warning')
+      .map((f) => f.message);
+    expect(staleWarnings).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/subsystem-cases\.json is older than ST-NET-network-settings\.xlsx/),
+      ]),
+    );
   });
 
   it('detects unknown operations, request fields, states and response paths', () => {
@@ -78,15 +118,15 @@ describe('validateInputs', () => {
     const paths = setup();
     edit(
       path.join(paths.inputs.uiBindings, 'ui-bindings.yaml'),
-      'subnetMask: form.subnetMask',
-      'subnetMsk: form.subnetMask',
+      'dhcp: form.dhcp',
+      'dhcpFlag: form.dhcp',
     );
     const findings = validateInputs(paths).findings;
     expect(findings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           level: 'error',
-          message: expect.stringMatching(/"subnetMsk" is not a property/),
+          message: expect.stringMatching(/"dhcpFlag" is not a property/),
         }),
       ]),
     );
@@ -94,7 +134,7 @@ describe('validateInputs', () => {
       expect.arrayContaining([
         expect.objectContaining({
           level: 'warning',
-          message: expect.stringMatching(/required request property "subnetMask"/),
+          message: expect.stringMatching(/required request property "dhcp"/),
         }),
       ]),
     );

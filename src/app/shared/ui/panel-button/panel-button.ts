@@ -37,9 +37,21 @@ export type PanelButtonVariant = 'primary' | 'secondary' | 'danger';
     }
     .panel-button--primary {
       background: var(--panel-color-primary);
+      color: var(--panel-color-on-accent);
+      font-weight: 600;
     }
     .panel-button--danger {
       background: var(--panel-color-danger);
+      color: var(--panel-color-on-accent);
+      font-weight: 600;
+    }
+    .panel-button:active:not(:disabled) {
+      filter: brightness(0.85);
+      transform: scale(0.98);
+    }
+    .panel-button:focus-visible {
+      outline: 3px solid var(--panel-color-text);
+      outline-offset: 2px;
     }
     .panel-button:disabled {
       opacity: 0.4;

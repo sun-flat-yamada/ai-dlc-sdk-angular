@@ -78,8 +78,8 @@
 }
 
 .toggle {
-  width: var(--panel-touch-target-min);
-  height: 28px;
+  min-width: var(--panel-touch-target-min);
+  min-height: var(--panel-touch-target-min);
 }
 
 /* Field error (test): color rgb(255, 90, 90) */

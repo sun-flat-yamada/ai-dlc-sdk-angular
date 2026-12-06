@@ -55,7 +55,7 @@ flowchart TB
 | `src/app/features/home/` | extensible (`home-page.ts`) | Home menu; append entries to `HOME_MENU` |
 | `src/app/features/legacy-network/` | deletable | Old read-only network screen |
 | `src/app/mocks/deprecated-*` | deletable | Unused prototype fixtures |
-| `src/app/app.routes.ts`, `app.config.ts` | extensible | Append routes / providers only |
+| `src/app/app.routes.ts`, `app.config.ts` | extensible | Append routes to `FEATURE_ROUTES` (spread before `**`) / append providers only |
 | `src/environments/environment.ts` | extensible | `apiBaseUrl`, `statusPollIntervalMs`, `requestTimeoutMs` |
 | `src/styles/base-panel.scss` | immutable | Design tokens (`--panel-*`) |
 

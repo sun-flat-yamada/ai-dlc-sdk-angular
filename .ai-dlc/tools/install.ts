@@ -211,18 +211,30 @@ export function mergePackageJson(
   const deps = (target['dependencies'] ?? {}) as Record<string, string>;
   const srcDev = (source['devDependencies'] ?? {}) as Record<string, string>;
   for (const name of HARNESS_DEV_DEPENDENCIES) {
-    if (!(name in devDependencies) && !(name in deps) && srcDev[name])
-      devDependencies[name] = srcDev[name];
+    if (!(name in devDependencies) && !(name in deps) && srcDev[name]) {
+      // Pin @playwright/test to the exact baked PLAYWRIGHT_VERSION in .devcontainer/Dockerfile.
+      devDependencies[name] =
+        name === '@playwright/test' ? srcDev[name]!.replace(/^[~^]/, '') : srcDev[name]!;
+    }
   }
-  return { ...target, scripts, devDependencies };
+  const srcOverrides = source['overrides'] as Record<string, unknown> | undefined;
+  const overrides = srcOverrides
+    ? { ...srcOverrides, ...((target['overrides'] ?? {}) as Record<string, unknown>) }
+    : target['overrides'];
+  return { ...target, scripts, devDependencies, ...(overrides ? { overrides } : {}) };
 }
 
 /** .ai-dlc/package.json: the harness dependencies (versions of this SDK), ESM like the tools. */
 export function harnessPackageJson(source: Record<string, unknown>): Record<string, unknown> {
   const srcDev = (source['devDependencies'] ?? {}) as Record<string, string>;
   const devDependencies: Record<string, string> = {};
-  for (const name of HARNESS_DEV_DEPENDENCIES)
-    if (srcDev[name]) devDependencies[name] = srcDev[name];
+  for (const name of HARNESS_DEV_DEPENDENCIES) {
+    if (srcDev[name]) {
+      devDependencies[name] =
+        name === '@playwright/test' ? srcDev[name]!.replace(/^[~^]/, '') : srcDev[name]!;
+    }
+  }
+  const srcOverrides = source['overrides'] as Record<string, unknown> | undefined;
   return {
     name: 'aidlc-harness',
     private: true,
@@ -230,6 +242,7 @@ export function harnessPackageJson(source: Record<string, unknown>): Record<stri
       'AI-DLC harness dependencies, installed with the sandbox Node (not the project Node).',
     type: 'module',
     devDependencies,
+    ...(srcOverrides ? { overrides: srcOverrides } : {}),
   };
 }
 
@@ -258,6 +271,14 @@ export function setProjectNodeVersion(devcontainer: string, version: string): st
   const re = /("PROJECT_NODE_VERSION":\s*)"[^"]*"/;
   if (!re.test(devcontainer))
     throw new Error('devcontainer.json has no PROJECT_NODE_VERSION build arg');
+  return devcontainer.replace(re, `$1"${version}"`);
+}
+
+/** Sets the PLAYWRIGHT_VERSION build argument of .devcontainer/devcontainer.json (JSONC). */
+export function setPlaywrightVersion(devcontainer: string, version: string): string {
+  const re = /("PLAYWRIGHT_VERSION":\s*)"[^"]*"/;
+  if (!re.test(devcontainer))
+    throw new Error('devcontainer.json has no PLAYWRIGHT_VERSION build arg');
   return devcontainer.replace(re, `$1"${version}"`);
 }
 
@@ -296,25 +317,37 @@ export function runInstall(
   const sourcePkg = JSON.parse(
     readFileSync(path.join(sourceRoot, 'package.json'), 'utf8'),
   ) as Record<string, unknown>;
-  const merged = mergePackageJson(
-    JSON.parse(readFileSync(pkgFile, 'utf8')) as Record<string, unknown>,
-    sourcePkg,
-    { projectNode },
-  );
+  const targetPkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as Record<string, unknown>;
+  const merged = mergePackageJson(targetPkg, sourcePkg, { projectNode });
   writeFileSync(pkgFile, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
+  const devcontainer = path.join(targetRoot, '.devcontainer', 'devcontainer.json');
+  const copiedDevcontainer = actions.some(
+    (a) => a.kind === 'copy' && a.target === '.devcontainer/devcontainer.json',
+  );
   if (projectNode) {
     writeFileSync(
       path.join(targetRoot, '.ai-dlc', 'package.json'),
       `${JSON.stringify(harnessPackageJson(sourcePkg), null, 2)}\n`,
       'utf8',
     );
-    const devcontainer = path.join(targetRoot, '.devcontainer', 'devcontainer.json');
     if (existsSync(devcontainer) && env.node.recommended)
       writeFileSync(
         devcontainer,
         setProjectNodeVersion(readFileSync(devcontainer, 'utf8'), env.node.recommended),
         'utf8',
       );
+  } else if (copiedDevcontainer && existsSync(devcontainer)) {
+    const existingPw =
+      ((targetPkg['devDependencies'] ?? {}) as Record<string, string>)['@playwright/test'] ??
+      ((targetPkg['dependencies'] ?? {}) as Record<string, string>)['@playwright/test'];
+    const pinnedPw = existingPw?.replace(/^[~^]/, '');
+    if (pinnedPw && /^\d+\.\d+\.\d+$/.test(pinnedPw)) {
+      writeFileSync(
+        devcontainer,
+        setPlaywrightVersion(readFileSync(devcontainer, 'utf8'), pinnedPw),
+        'utf8',
+      );
+    }
   }
   const gitignore = path.join(targetRoot, '.gitignore');
   const current = existsSync(gitignore) ? readFileSync(gitignore, 'utf8') : '';
@@ -322,7 +355,10 @@ export function runInstall(
     writeFileSync(gitignore, `${current.trimEnd()}\n${GITIGNORE_BLOCK}`, 'utf8');
   const project = env.project;
   const configFile = path.join(targetRoot, '.ai-dlc', 'config', 'aidlc.config.yaml');
-  if (project && existsSync(configFile)) {
+  const copiedConfig = actions.some(
+    (a) => a.kind === 'copy' && a.target === '.ai-dlc/config/aidlc.config.yaml',
+  );
+  if (copiedConfig && project && existsSync(configFile)) {
     const text = readFileSync(configFile, 'utf8')
       .replace(/^(\s*name:\s*).*$/m, `$1${project}`)
       .replace(/^(\s*angularProject:\s*).*$/m, `$1${project}`)
@@ -361,12 +397,14 @@ async function main(): Promise<number> {
     values['dry-run'] ? 'Dry-run: nothing written.' : 'Installed. Next steps in the target:',
   );
   if (!values['dry-run']) {
-    log.info('  1. npm run sandbox -- up   (Docker; builds the sandbox and runs npm ci inside)');
+    log.info(
+      '  1. npm run sandbox -- up   (Docker; builds the sandbox and installs dependencies inside)',
+    );
     log.info(
       '  2. Edit .ai-dlc/config/boundary-policy.yaml and regenerate .ai-dlc/references/ for YOUR code base',
     );
     log.info(
-      '  3. Put the inputs into .ai-dlc/inputs/ and run npm run sandbox -- exec npm run aidlc:validate-inputs',
+      '  3. Put the inputs into .ai-dlc/inputs/ and run npm run sandbox -- exec bash -c "npm run aidlc:parse-excel && npm run aidlc:validate-inputs"',
     );
     log.info(
       '  4. npm run sandbox -- exec npm run aidlc:run -- --max-iterations 3 --dry-run   (docs/sandbox.md)',

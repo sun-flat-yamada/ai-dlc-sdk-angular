@@ -10,7 +10,7 @@
  * Writes .ai-dlc/outputs/reports/binding-matrix.md (and safety-matrix.md / openapi-review.md when
  * applicable).
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { type AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
@@ -352,7 +352,20 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
   }
 
   let loadedCases: SubsystemCaseFile | undefined;
+  const excelFiles = existsSync(paths.inputs.subsystemTests)
+    ? readdirSync(paths.inputs.subsystemTests)
+        .filter((f) => /\.xlsx$/i.test(f) && !f.startsWith('~$'))
+        .map((f) => path.join(paths.inputs.subsystemTests, f))
+    : [];
   if (existsSync(paths.subsystemCases)) {
+    const casesMtime = statSync(paths.subsystemCases).mtimeMs;
+    const newer = excelFiles.filter((f) => statSync(f).mtimeMs > casesMtime);
+    if (newer.length > 0) {
+      warn(
+        rel(paths.root, paths.subsystemCases),
+        `subsystem-cases.json is older than ${newer.map((f) => path.basename(f)).join(', ')} — run "npm run aidlc:parse-excel" first`,
+      );
+    }
     try {
       const parsedCases = JSON.parse(
         readFileSync(paths.subsystemCases, 'utf8'),
@@ -371,6 +384,11 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
         `failed to parse subsystem-cases.json: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
+  } else if (excelFiles.length > 0) {
+    warn(
+      rel(paths.root, paths.subsystemCases),
+      `subsystem-cases.json not found for ${excelFiles.map((f) => path.basename(f)).join(', ')} — run "npm run aidlc:parse-excel" before validating inputs`,
+    );
   }
 
   // Optional device-model.yaml 4-level validation (safety rules, allowedIn, emergency stop, confirm, cases)

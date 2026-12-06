@@ -228,6 +228,7 @@ describe('install', () => {
     const dev = merged['devDependencies'] as Record<string, string>;
     expect(dev['tsx']).toBe('^1.0.0');
     expect(dev['exceljs']).toBeDefined();
+    expect(dev['@playwright/test']).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it('installs into an Angular workspace and keeps existing files', () => {
@@ -269,6 +270,33 @@ describe('install', () => {
       git(repo.dir, 'check-ignore', '.ai-dlc/tools/node_modules/.vite/vitest/results.json'),
     ).toBe('.ai-dlc/tools/node_modules/.vite/vitest/results.json\n');
     expect(existsSync(path.join(repo.dir, '.devcontainer/init-firewall.sh'))).toBe(true);
+
+    // Re-running without --force must not overwrite an existing customized aidlc.config.yaml (issue #43).
+    write(repo.dir, '.ai-dlc/config/aidlc.config.yaml', '# customized config\n');
+    runInstall(REPO_ROOT, repo.dir, { withSample: false, force: false, dryRun: false });
+    expect(readFileSync(path.join(repo.dir, '.ai-dlc/config/aidlc.config.yaml'), 'utf8')).toBe(
+      '# customized config\n',
+    );
+  });
+
+  it('syncs PLAYWRIGHT_VERSION in devcontainer.json when target already pins @playwright/test (issue #43)', () => {
+    const repo = tempRepo();
+    cleanup = repo.cleanup;
+    write(repo.dir, 'angular.json', JSON.stringify({ projects: { 'pw-panel': {} } }));
+    write(
+      repo.dir,
+      'package.json',
+      JSON.stringify({
+        name: 'pw-panel',
+        scripts: {},
+        devDependencies: { '@playwright/test': '^1.52.1' },
+      }),
+    );
+
+    runInstall(REPO_ROOT, repo.dir, { withSample: false, force: false, dryRun: false });
+    expect(readFileSync(path.join(repo.dir, '.devcontainer/devcontainer.json'), 'utf8')).toContain(
+      '"PLAYWRIGHT_VERSION": "1.52.1"',
+    );
   });
 
   it('ignores the Vitest cache of the harness tests in this repository', () => {

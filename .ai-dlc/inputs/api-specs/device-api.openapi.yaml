@@ -80,7 +80,8 @@ components:
         alerts: { type: array, items: { type: string } }
     Ipv4Settings:
       type: object
-      required: [dhcp, address, subnetMask, gateway]
+      description: 'When dhcp is true, address/subnetMask/gateway may be omitted or ignored by the device; when dhcp is false, all three are required.'
+      required: [dhcp]
       properties:
         dhcp: { type: boolean }
         address: { type: string, format: ipv4, examples: ['192.168.0.10'] }

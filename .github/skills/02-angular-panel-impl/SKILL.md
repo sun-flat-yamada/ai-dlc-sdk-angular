@@ -46,10 +46,13 @@ injection instead of `inject()`. Never upgrade Angular, TypeScript or Node.js to
      `device.isOperable` is `PanelStatusService.isOperable()`.
    - `on:` actions: call the API method with the `request:` mapping, set `transition:` while pending, then
      apply `success:` / `errors.<ApiError.kind>` / `errors.default` (`show`, `transition`, `feedback`).
-     `show: fieldErrors` means: display `ApiError.fieldErrors[field]` in `<field>-error`.
+     `show: fieldErrors` means: display `ApiError.fieldErrors[field]` in the error element whose `data-ui-id`
+     matches the field's `<ui-id>-error` (or the element declared for that field in `ui-bindings.yaml`,
+     e.g. `address` → `ip-address-error`, `gateway` → `gateway-error`).
    - `source:` with `poll:` → poll while the screen is shown (stop on destroy); `map:` → CSS class / label.
    - `feedback:` → `HardwareBridgeService.beep(tone)` (the `click` of `PanelButton` is automatic).
-3. **Wiring (extensible files, append only)** — add the route to `app.routes.ts` with `loadComponent`;
+3. **Wiring (extensible files, append only)** — append the route to `FEATURE_ROUTES` in `app.routes.ts`
+   (which is spread into `routes` before the `{ path: '**', redirectTo: '' }` wildcard) with `loadComponent`;
    append the menu entry to `HOME_MENU` if the requirements ask for it. Never change existing lines.
 4. **Unit tests** next to each file:
    - API service: every operation, request body, each error kind mapped by `ApiError`.
