@@ -30,7 +30,7 @@ flowchart TB
 | `boundary-guard.ts` | Classifies every change since the baseline (`git diff` + untracked files) into zones and reverts violations. |
 | `excel-to-test-ast.ts` | Detects the header row, maps English / Japanese headers, parses steps, mocked API responses, expected UI / CSS / API, `@ui-id` references. Hashes the cases. |
 | `gate-runner.ts` | Runs gates in order; a failing gate turns the following gates into `skipped`, while gates with `enabled: false` are reported as `disabled`. Parses tool output into `{ where, message }` failures for the fix prompt. |
-| `subsystem-kit.ts` | Playwright helpers for generated tests: `loadCase`, `ui`, `mockDeviceApi`, `expectApiRequests`, `expectNoRequest`, `expectCss`. Expected values always come from the JSON. |
+| `subsystem-kit.ts` | Playwright helpers for generated tests: `loadCase`, `ui`, `mockDeviceApi`, `expectUi`, `expectApiRequests`, `expectNoRequest`, `expectCss`. Expected values always come from the JSON. |
 | `qcd-calculator.ts` | QCD metrics from the run history and `human-qcd.json`; Markdown (ja / en) + JSON. |
 | `angular-env.ts`, `lib/angular-env.ts` | Read-only inspector (`aidlc:env`) that reports Angular version, required Node.js range, unit runner, and recommended gate commands. Allowed outside the sandbox alongside `aidlc:install`. |
 | `install.ts` | Copies the SDK (including the sandbox) into another Angular repository. Allowed outside the sandbox (read/copy only, executes no project code). |

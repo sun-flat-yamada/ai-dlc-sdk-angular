@@ -12,7 +12,17 @@
  * state from just before the call (not to the run baseline: the gated implementation stays).
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { AidlcPaths } from './config.js';
 import { DependencyGuard } from './dependency-guard.js';
@@ -27,12 +37,56 @@ export interface PostProcessScope {
   appendOnly?: string[];
 }
 
+type EntrySnapshot = { kind: 'file'; data: Buffer } | { kind: 'symlink'; target: string };
+
 function toPosix(p: string): string {
   return p.split(path.sep).join('/');
 }
 
 function within(file: string, allowed: readonly string[]): boolean {
   return allowed.some((a) => file === a || file.startsWith(`${a.replace(/\/$/, '')}/`));
+}
+
+function isLink(abs: string): boolean {
+  try {
+    return lstatSync(abs).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function snapshotEntry(abs: string): EntrySnapshot | undefined {
+  let stat;
+  try {
+    stat = lstatSync(abs);
+  } catch {
+    return undefined;
+  }
+  if (stat.isSymbolicLink()) return { kind: 'symlink', target: readlinkSync(abs) };
+  if (stat.isFile()) return { kind: 'file', data: readFileSync(abs) };
+  return undefined;
+}
+
+function entryFingerprint(entry: EntrySnapshot): string {
+  const hash = createHash('sha256').update(entry.kind).update('\0');
+  if (entry.kind === 'symlink') hash.update(entry.target);
+  else hash.update(entry.data);
+  return hash.digest('hex');
+}
+
+function restoreEntry(abs: string, before: EntrySnapshot | undefined): void {
+  if (isLink(abs)) rmSync(abs, { force: true });
+  if (!before) {
+    rmSync(abs, { force: true, recursive: true });
+    return;
+  }
+  mkdirSync(path.dirname(abs), { recursive: true });
+  if (before.kind === 'symlink') {
+    rmSync(abs, { force: true, recursive: true });
+    symlinkSync(before.target, abs);
+  } else {
+    writeFileSync(abs, before.data);
+  }
 }
 
 function listFiles(root: string, dir: string): string[] {
@@ -51,8 +105,8 @@ export function snapshotWorktree(root: string): Promise<string> {
 export class PostProcessGuard {
   private tree = '';
   private readonly repository: RepositoryGuard;
-  private outputs = new Map<string, Buffer>();
-  private appendOnly = new Map<string, Buffer | undefined>();
+  private outputs = new Map<string, EntrySnapshot>();
+  private appendOnly = new Map<string, EntrySnapshot | undefined>();
 
   constructor(
     private readonly paths: AidlcPaths,
@@ -69,16 +123,14 @@ export class PostProcessGuard {
   async capture(): Promise<void> {
     await this.repository.capture();
     this.tree = await snapshotWorktree(this.paths.root);
-    this.outputs = new Map(
-      listFiles(this.paths.root, this.outputsDir())
-        .filter((f) => !within(f, this.scope.allowed))
-        .map((f) => [f, readFileSync(path.join(this.paths.root, f))]),
-    );
+    this.outputs = new Map();
+    for (const f of listFiles(this.paths.root, this.outputsDir())) {
+      if (within(f, this.scope.allowed)) continue;
+      const snap = snapshotEntry(path.join(this.paths.root, f));
+      if (snap) this.outputs.set(f, snap);
+    }
     this.appendOnly = new Map(
-      (this.scope.appendOnly ?? []).map((f) => {
-        const abs = path.join(this.paths.root, f);
-        return [f, existsSync(abs) ? readFileSync(abs) : undefined];
-      }),
+      (this.scope.appendOnly ?? []).map((f) => [f, snapshotEntry(path.join(this.paths.root, f))]),
     );
     this.dependencies?.capture();
   }
@@ -120,18 +172,12 @@ export class PostProcessGuard {
     const now = new Set(
       listFiles(root, this.outputsDir()).filter((f) => !within(f, this.scope.allowed)),
     );
-    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
     for (const file of new Set([...this.outputs.keys(), ...now])) {
       const before = this.outputs.get(file);
       const abs = path.join(root, file);
-      const current = now.has(file) ? readFileSync(abs) : undefined;
-      if (before && current && sha(before) === sha(current)) continue;
-      if (revert) {
-        if (before) {
-          mkdirSync(path.dirname(abs), { recursive: true });
-          writeFileSync(abs, before);
-        } else rmSync(abs, { force: true });
-      }
+      const current = now.has(file) ? snapshotEntry(abs) : undefined;
+      if (before && current && entryFingerprint(before) === entryFingerprint(current)) continue;
+      if (revert) restoreEntry(abs, before);
       failures.push({
         where: file,
         message: `Harness output changed by the post-process (reports, telemetry and generated tests are read-only here).${note}`,
@@ -140,13 +186,17 @@ export class PostProcessGuard {
 
     for (const [file, before] of this.appendOnly) {
       const abs = path.join(root, file);
-      const current = existsSync(abs) ? readFileSync(abs) : undefined;
-      const old = before?.toString('utf8').trimEnd() ?? '';
-      if (current && current.toString('utf8').startsWith(old)) continue;
-      if (revert) {
-        if (before) writeFileSync(abs, before);
-        else rmSync(abs, { force: true });
+      const current = snapshotEntry(abs);
+      const old = before?.kind === 'file' ? before.data.toString('utf8').trimEnd() : '';
+      if (
+        before?.kind === 'file' &&
+        current?.kind === 'file' &&
+        current.data.toString('utf8').startsWith(old)
+      ) {
+        continue;
       }
+      if (!before && current?.kind === 'file') continue;
+      if (revert) restoreEntry(abs, before);
       failures.push({
         where: file,
         message: `Only appending is allowed here; existing content (calculated numbers) was changed or removed.${note}`,

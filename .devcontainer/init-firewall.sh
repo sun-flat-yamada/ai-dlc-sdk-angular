@@ -166,8 +166,9 @@ if ip6tables -L >/dev/null 2>&1; then
 fi
 
 # Verify: a direct connection outside the allow-list must be blocked, GitHub must be reachable.
-if curl --noproxy '*' -fsS --max-time 5 -o /dev/null https://example.com 2>/dev/null; then
-  log "ERROR https://example.com is reachable — firewall verification failed"
+blocked_status="$(curl --noproxy '*' -sS --max-time 5 -o /dev/null -w '%{http_code}' https://example.com 2>/dev/null || true)"
+if [ "${blocked_status:-000}" != "000" ]; then
+  log "ERROR https://example.com is reachable (HTTP ${blocked_status}) — firewall verification failed"
   write_marker failed
   exit 1
 fi

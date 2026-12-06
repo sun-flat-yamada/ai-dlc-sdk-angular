@@ -107,6 +107,10 @@ describe('PR Auto-Pilot merge readiness', () => {
     expect(evaluateMergeReadiness({ ...OPEN, mergeableState: 'dirty' }, [GREEN]).state).toBe(
       'blocked',
     );
+    expect(evaluateMergeReadiness({ ...OPEN, mergeableState: 'behind' }, [GREEN])).toEqual({
+      state: 'blocked',
+      reasons: ['branch is behind the base branch; rebase onto base'],
+    });
     expect(evaluateMergeReadiness({ ...OPEN, state: 'closed' }, [GREEN]).state).toBe('blocked');
     expect(evaluateMergeReadiness({ ...OPEN, merged: true }, [GREEN]).reasons).toEqual([
       'already merged',

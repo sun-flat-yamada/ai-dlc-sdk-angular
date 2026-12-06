@@ -181,6 +181,8 @@ export function evaluateMergeReadiness(
     }
   }
   if (pr.mergeableState === 'dirty') blocked.push('merge conflict with the base branch');
+  if (pr.mergeableState === 'behind')
+    blocked.push('branch is behind the base branch; rebase onto base');
   for (const user of outstandingChangeRequests(reviews))
     blocked.push(`changes requested by ${user}`);
   if (blocked.length > 0) return { state: 'blocked', reasons: blocked };

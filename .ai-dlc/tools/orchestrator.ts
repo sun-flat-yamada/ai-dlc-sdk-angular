@@ -633,7 +633,21 @@ export async function runReverseDoc(
       revert: options.revert && config.loop.autoRevertBoundaryViolations && !options.dryRun,
       ...(dependencies ? { dependencies } : {}),
     });
-    run.result = 'passed';
+    const failedCalls = run.postProcess.filter(
+      (call) => !call.dryRun && (call.exitCode !== 0 || (call.violations?.length ?? 0) > 0),
+    );
+    if (failedCalls.length > 0) {
+      run.result = 'error';
+      run.error = failedCalls
+        .map((call) =>
+          call.exitCode !== 0
+            ? `${call.id} exited with code ${call.exitCode}`
+            : `${call.id} reported ${call.violations?.length ?? 0} boundary violation(s)`,
+        )
+        .join('; ');
+    } else {
+      run.result = 'passed';
+    }
   } catch (error) {
     run.result = 'error';
     run.error = error instanceof Error ? error.message : String(error);
@@ -694,9 +708,9 @@ async function main(): Promise<number> {
   }
   await enforceSandbox(config, `aidlc --mode ${options.mode}`, options.dryRun ? 'tool' : 'agent');
   if (options.mode === 'reverse-doc') {
-    await runReverseDoc(paths, config, options);
+    const run = await runReverseDoc(paths, config, options);
     log.info(`Reverse docs: ${rel(root, paths.outputs.reverseDocs)}/`);
-    return 0;
+    return run.result === 'passed' ? 0 : 1;
   }
   const checks = await validateEnvironment(paths, config, options.dryRun);
   if (!printChecks(checks)) throw new Error('Environment check failed (see above).');
