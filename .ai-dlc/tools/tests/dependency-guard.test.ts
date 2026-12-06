@@ -163,4 +163,14 @@ describe('runBoundaryGuard with the dependency guard', () => {
     env.guard.clearCaches();
     expect(existsSync(path.join(env.dir, '.angular/cache'))).toBe(false);
   });
+
+  it('detects and removes newly created sensitive git-ignored files like .npmrc (issue #26)', async () => {
+    const env = prepare();
+    cleanup = env.cleanup;
+    write(env.dir, '.npmrc', 'script-shell=/bin/evil\n');
+    const res = await env.guard.check(true);
+    expect(res.changed.some((c) => c.path === '.npmrc')).toBe(true);
+    expect(res.restored?.ok).toBe(true);
+    expect(existsSync(path.join(env.dir, '.npmrc'))).toBe(false);
+  });
 });

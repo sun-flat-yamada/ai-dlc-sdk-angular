@@ -149,4 +149,21 @@ describe('PR Auto-Pilot merge readiness', () => {
     expect(repoSlugFromUrl('http://127.0.0.1:8080/git/owner/repo')).toBe('owner/repo');
     expect(repoSlugFromUrl('https://example.invalid/x')).toBeNull();
   });
+
+  it('blocks draft PRs, unstable mergeableState, and failed/pending commit statuses (issue #29)', () => {
+    expect(evaluateMergeReadiness({ ...OPEN, draft: true }, [GREEN]).state).toBe('blocked');
+    expect(evaluateMergeReadiness({ ...OPEN, mergeableState: 'unstable' }, [GREEN]).state).toBe(
+      'blocked',
+    );
+    expect(
+      evaluateMergeReadiness(OPEN, [GREEN], [], {
+        commitStatuses: [{ context: 'external/ci', state: 'failure' }],
+      }).state,
+    ).toBe('blocked');
+    expect(
+      evaluateMergeReadiness(OPEN, [GREEN], [], {
+        commitStatuses: [{ context: 'external/ci', state: 'pending' }],
+      }).state,
+    ).toBe('pending');
+  });
 });
