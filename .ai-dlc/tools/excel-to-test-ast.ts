@@ -233,6 +233,12 @@ export function parseWorkbook(
         result.warnings.push(
           `${id}: ${unparsedMock} API response line(s) not in "METHOD /path -> 200 {json}" form`,
         );
+      const cssRawLines = splitLines(raw.expectedCss ?? '');
+      const unparsedCss = cssRawLines.filter((l) => parseCss(l).length === 0).length;
+      if (unparsedCss > 0)
+        result.warnings.push(
+          `${id}: ${unparsedCss} expected CSS line(s) not in "selector { prop: value }" or "prop: value" form`,
+        );
       result.cases.push(testCase);
     }
   }

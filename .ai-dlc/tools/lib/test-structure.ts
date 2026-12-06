@@ -164,19 +164,41 @@ export function analyzeTestFile(
     problems.push({ where: `${file}:${line + 1}`, message });
   };
   const caseVars = new Map<string, string>();
+  const kitAliases = new Map<string, string>();
   const entry = (id: string) => {
     let f = found.get(id);
     if (!f) found.set(id, (f = { api: new Set(), css: new Set(), ui: new Set() }));
     return f;
   };
+  const resolveKitName = (ident: string): string | undefined => {
+    if (kitAliases.has(ident)) return kitAliases.get(ident);
+    if (ident === 'loadCase' || KIT_ASSERTIONS.has(ident)) return ident;
+    return undefined;
+  };
+  const rootIdent = (expr: ts.Expression): string | undefined => {
+    let cur: ts.Expression = expr;
+    while (ts.isPropertyAccessExpression(cur)) cur = cur.expression;
+    return ts.isIdentifier(cur) ? cur.text : undefined;
+  };
 
   const visit = (node: ts.Node) => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const from = node.moduleSpecifier.text;
-      const names =
-        node.importClause?.namedBindings && ts.isNamedImports(node.importClause.namedBindings)
-          ? node.importClause.namedBindings.elements.map((e) => (e.propertyName ?? e.name).text)
-          : [];
+      const nb = node.importClause?.namedBindings;
+      if (nb && ts.isNamespaceImport(nb)) {
+        if (from === '@playwright/test')
+          at(
+            node,
+            'Namespace import from @playwright/test is not allowed; import `expect` only and import `test` from `../../../tools/subsystem-kit`.',
+          );
+        if (KIT_MODULE.test(from))
+          at(
+            node,
+            'Use named imports from `../../../tools/subsystem-kit` instead of a namespace import.',
+          );
+      }
+      const elements = nb && ts.isNamedImports(nb) ? nb.elements : [];
+      const names = elements.map((e) => (e.propertyName ?? e.name).text);
       if (from === '@playwright/test' && names.includes('test'))
         at(
           node,
@@ -187,13 +209,23 @@ export function analyzeTestFile(
           node,
           `Import the subsystem kit helpers from \`../../../tools/subsystem-kit\`, not from "${from}".`,
         );
+      if (KIT_MODULE.test(from)) {
+        for (const e of elements) {
+          const orig = (e.propertyName ?? e.name).text;
+          const local = e.name.text;
+          if (orig === 'loadCase' || KIT_ASSERTIONS.has(orig)) {
+            kitAliases.set(local, orig);
+          }
+        }
+      }
     }
     if (
       ts.isVariableDeclaration(node) &&
       node.initializer &&
       ts.isCallExpression(node.initializer)
     ) {
-      if (calleeName(node.initializer) === 'loadCase') {
+      const rawCallee = calleeName(node.initializer);
+      if (rawCallee && resolveKitName(rawCallee) === 'loadCase') {
         const arg = node.initializer.arguments[0];
         if (!arg || !ts.isStringLiteralLike(arg) || !ts.isIdentifier(node.name)) {
           at(node, "Load cases as `const c = loadCase('<case ID>')` with a literal ID.");
@@ -207,8 +239,14 @@ export function analyzeTestFile(
     }
     if (ts.isPropertyAccessExpression(node)) {
       const n = node.name.text;
-      if (['skip', 'fixme', 'only', 'fail'].includes(n) && ts.isIdentifier(node.expression))
-        at(node, `\`${node.expression.text}.${n}\` is not allowed in subsystem tests.`);
+      if (['skip', 'fixme', 'only', 'fail'].includes(n)) {
+        const root = rootIdent(node.expression);
+        if (root)
+          at(
+            node,
+            `\`${node.expression.getText(source)}.${n}\` is not allowed in subsystem tests.`,
+          );
+      }
       if (n === 'waitForTimeout')
         at(node, '`waitForTimeout` is not allowed: use web-first assertions.');
       if (n === 'annotations')
@@ -228,8 +266,10 @@ export function analyzeTestFile(
       at(node, 'Generated tests must not write the verification records of the subsystem kit.');
 
     if (ts.isCallExpression(node)) {
-      const name = calleeName(node);
-      if (name && KIT_ASSERTIONS.has(name) && ts.isIdentifier(node.expression)) {
+      const rawName = calleeName(node);
+      const name =
+        rawName && ts.isIdentifier(node.expression) ? resolveKitName(rawName) : undefined;
+      if (name && KIT_ASSERTIONS.has(name)) {
         if (!isAwaited(node)) at(node, `\`${name}(…)\` must be awaited (\`await ${name}(…)\`).`);
         const reason = conditionalReason(node);
         if (reason)

@@ -15,7 +15,11 @@ import path from 'node:path';
 import { parse } from 'yaml';
 import { type AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
 import { isMain, log, rel, runCli } from './lib/cli.js';
-import { renderDeviceSafetyMatrix, validateDeviceModel } from './lib/device-model.js';
+import {
+  parseDeviceModel,
+  renderDeviceSafetyMatrix,
+  validateDeviceModel,
+} from './lib/device-model.js';
 import {
   type Finding,
   type OperationInfo,
@@ -31,7 +35,7 @@ import {
   serverBasePath,
 } from './lib/openapi-draft.js';
 import { enforceSandbox } from './lib/sandbox.js';
-import type { SubsystemCaseFile } from './lib/subsystem-cases.js';
+import { REQUIREMENT_ID, type SubsystemCaseFile } from './lib/subsystem-cases.js';
 import type { GateResult } from './lib/telemetry.js';
 import {
   type ActionBinding,
@@ -87,7 +91,14 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
     err(relB, 'ui-bindings.yaml not found');
     return { findings, operations };
   }
-  const parsed = uiBindingsSchema.safeParse(parse(readFileSync(bindingsFile, 'utf8')));
+  let rawBindings: unknown;
+  try {
+    rawBindings = parse(readFileSync(bindingsFile, 'utf8'));
+  } catch (e) {
+    err(relB, `failed to parse YAML: ${e instanceof Error ? e.message : String(e)}`);
+    return { findings, operations };
+  }
+  const parsed = uiBindingsSchema.safeParse(rawBindings);
   if (!parsed.success) {
     for (const i of parsed.error.issues) err(`${relB}#${i.path.join('.')}`, i.message);
     return { findings, operations };
@@ -95,6 +106,35 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
   const bindings = parsed.data;
   const deviceModelFile = path.join(paths.inputs.deviceModel, 'device-model.yaml');
   const hasDeviceModel = existsSync(deviceModelFile);
+  const errorCodes: Record<string, string[]> = { ...ERROR_CODES };
+  if (hasDeviceModel) {
+    try {
+      const noop = () => undefined;
+      const dm = parseDeviceModel(
+        parse(readFileSync(deviceModelFile, 'utf8')),
+        rel(paths.root, deviceModelFile),
+        noop,
+        noop,
+      );
+      if (dm) {
+        const overriddenHttp = new Set<string>();
+        for (const [kind, def] of dm.errors) {
+          if (def.http.length) {
+            errorCodes[kind] = [...def.http];
+            for (const h of def.http) overriddenHttp.add(h);
+          }
+        }
+        // Remove HTTP codes from built-in defaults if device-model.yaml reassigned them to another kind.
+        for (const kind of Object.keys(ERROR_CODES)) {
+          if (!dm.errors.has(kind)) {
+            errorCodes[kind] = (errorCodes[kind] ?? []).filter((c) => !overriddenHttp.has(c));
+          }
+        }
+      }
+    } catch {
+      // Detailed device-model errors are reported by validateDeviceModel below.
+    }
+  }
 
   // OpenAPI contracts & x-review draft check
   const docs = new Map<string, unknown>();
@@ -105,7 +145,14 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
       continue;
     }
     const relSpec = rel(paths.root, file);
-    const { doc, operations: ops } = loadOperations(file);
+    let doc: unknown;
+    let ops: OperationInfo[];
+    try {
+      ({ doc, operations: ops } = loadOperations(file));
+    } catch (e) {
+      err(relSpec, `failed to parse OpenAPI spec: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
     for (const m of reviewMarks(doc, relSpec)) {
       allReviewMarks.push(m);
       err(
@@ -133,6 +180,7 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
   for (const [screenId, screen] of Object.entries(bindings.screens)) {
     const where = (suffix = '') => `${relB}#screens.${screenId}${suffix}`;
     const states = new Set(screen.states);
+    const elementIds = new Set(Object.keys(screen.elements));
     if (!states.has(screen.initial)) err(where('.initial'), `"${screen.initial}" is not in states`);
     for (const req of screen.requirements) {
       if (!reqText.includes(req))
@@ -178,6 +226,32 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
       ]) {
         if (t && !states.has(t)) err(where(at), `transition "${t}" is not in states`);
       }
+      if (a.confirm) {
+        if (!elementIds.has(a.confirm.dialog)) {
+          err(
+            where(`${at}.confirm.dialog`),
+            `"${a.confirm.dialog}" is not a bound element in screens.${screenId}.elements`,
+          );
+        }
+      }
+      if (a.confirms) {
+        const target = screen.elements[a.confirms];
+        if (!target || !target.on?.['press']?.confirm) {
+          err(
+            where(`${at}.confirms`),
+            `"${a.confirms}" is not an element with on.press.confirm on screen ${screenId}`,
+          );
+        }
+      }
+      if (a.cancels) {
+        const target = screen.elements[a.cancels];
+        if (!target || !target.on?.['press']?.confirm) {
+          err(
+            where(`${at}.cancels`),
+            `"${a.cancels}" is not an element with on.press.confirm on screen ${screenId}`,
+          );
+        }
+      }
       if (!hasDeviceModel) {
         for (const kind of Object.keys(a.errors ?? {})) {
           if (!BUILTIN_ERROR_KINDS.has(kind)) {
@@ -194,6 +268,17 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
       if (!op) {
         err(where(at), `operationId "${a.call}" not found in ${bindings.apiSpecs.join(', ')}`);
         return;
+      }
+      const pathParams = new Set([...op.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]!));
+      for (const pName of Object.keys(a.params ?? {})) {
+        if (!pathParams.has(pName)) {
+          err(where(`${at}.params.${pName}`), `"${pName}" is not a path parameter of ${op.path}`);
+        }
+      }
+      for (const reqParam of pathParams) {
+        if (!(a.params && reqParam in a.params)) {
+          warn(where(at), `path parameter "{${reqParam}}" of ${op.path} is not mapped in params`);
+        }
       }
       const doc = docs.get(a.call);
       if (a.request) {
@@ -217,16 +302,17 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
         warn(where(at), `${a.call} expects a request body but no request mapping is given`);
       }
       for (const kind of Object.keys(a.errors ?? {})) {
-        const codes = ERROR_CODES[kind];
-        if (codes && !codes.some((c) => op.responseCodes.includes(c))) {
+        const codes = errorCodes[kind];
+        if (codes && codes.length && !codes.some((c) => op.responseCodes.includes(c))) {
           warn(
             where(`${at}.errors.${kind}`),
             `${a.call} declares no ${codes.join('/')} response in OpenAPI`,
           );
         }
       }
-      for (const [kind, codes] of Object.entries(ERROR_CODES)) {
+      for (const [kind, codes] of Object.entries(errorCodes)) {
         if (
+          codes.length &&
           codes.some((c) => op.responseCodes.includes(c)) &&
           !a.errors?.[kind] &&
           !a.errors?.['default']
@@ -267,7 +353,14 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
 
   let loadedCases: SubsystemCaseFile | undefined;
   if (existsSync(paths.subsystemCases)) {
-    loadedCases = JSON.parse(readFileSync(paths.subsystemCases, 'utf8')) as SubsystemCaseFile;
+    try {
+      loadedCases = JSON.parse(readFileSync(paths.subsystemCases, 'utf8')) as SubsystemCaseFile;
+    } catch (e) {
+      err(
+        rel(paths.root, paths.subsystemCases),
+        `failed to parse subsystem-cases.json: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
 
   // Optional device-model.yaml 4-level validation (safety rules, allowedIn, emergency stop, confirm, cases)
@@ -307,10 +400,12 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
 
   // Excel cases: @ui-id references, API notation against OpenAPI, requirement traceability.
   if (loadedCases) {
+    const relCases = rel(paths.root, paths.subsystemCases);
+    for (const w of loadedCases.warnings ?? []) {
+      warn(relCases, w);
+    }
     const knownReqs = new Set([
-      ...[...reqText.matchAll(/\b(?:REQ|SAF|FR|NFR|AC)-[A-Z0-9][A-Z0-9-]*[A-Z0-9]\b/g)].map(
-        (m) => m[0],
-      ),
+      ...[...reqText.matchAll(REQUIREMENT_ID)].map((m) => m[0]),
       ...knownSafetyIds,
     ]);
     const covered = new Set<string>();
@@ -320,6 +415,9 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
         if (!allUiIds.has(ref)) err(at, `@${ref} is not a ui-id in ui-bindings.yaml`);
       }
       for (const m of c.mockApi ?? []) {
+        if (typeof m.body === 'string' && /^[{[]/.test(m.body)) {
+          err(at, `malformed JSON body in API mock "${m.raw}"`);
+        }
         const op = findOperationForRequest(operations.values(), m.method, m.path);
         if (!op) {
           err(at, `API response "${m.method} ${m.path}" matches no operation in the OpenAPI spec`);
@@ -335,6 +433,9 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
         }
       }
       for (const r of c.expectedApi ?? []) {
+        if (typeof r.body === 'string' && /^[{[]/.test(r.body)) {
+          err(at, `malformed JSON body in expected API "${r.raw}"`);
+        }
         const op = findOperationForRequest(operations.values(), r.method, r.path);
         if (!op) {
           err(

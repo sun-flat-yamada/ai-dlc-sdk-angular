@@ -213,7 +213,8 @@ export function loadOperationsFromDoc(doc: unknown, file: string): OperationInfo
   };
   const basePath = serverBasePath(typed.servers?.[0]?.url);
   const operations: OperationInfo[] = [];
-  for (const [p, item] of Object.entries(typed.paths ?? {})) {
+  for (const [p, rawItem] of Object.entries(typed.paths ?? {})) {
+    const item = derefAny(doc, rawItem);
     if (!isObj(item)) continue;
     for (const method of ['get', 'put', 'post', 'patch', 'delete']) {
       const op = item[method] as
@@ -253,6 +254,44 @@ export function loadOperations(file: string): { doc: unknown; operations: Operat
   const text = readFileSync(file, 'utf8');
   const doc: unknown = file.endsWith('.json') ? JSON.parse(text) : parse(text);
   return { doc, operations: loadOperationsFromDoc(doc, file) };
+}
+
+/**
+ * Collects string `enum` values declared on the `code` property of JSON error responses for the
+ * given HTTP status code(s) across OpenAPI documents. Returns an empty array when no `code` enum
+ * is declared (e.g. free-form `type: string`).
+ */
+export function errorCodeEnumsForStatus(
+  docs: readonly OpenApiDoc[],
+  httpStatuses: readonly string[],
+): string[] {
+  const want = new Set(httpStatuses);
+  const out = new Set<string>();
+  for (const { doc } of docs) {
+    const typed = (isObj(doc) ? doc : {}) as { paths?: Record<string, unknown> };
+    for (const rawItem of Object.values(typed.paths ?? {})) {
+      const item = derefAny(doc, rawItem);
+      if (!isObj(item)) continue;
+      for (const method of ['get', 'put', 'post', 'patch', 'delete']) {
+        const op = item[method] as { responses?: Record<string, unknown> } | undefined;
+        if (!op?.responses) continue;
+        for (const [status, rawResp] of Object.entries(op.responses)) {
+          if (!want.has(status)) continue;
+          const resp = derefAny(doc, rawResp) as
+            { content?: Record<string, { schema?: JsonSchema }> } | undefined;
+          const schema = resp?.content?.['application/json']?.schema;
+          if (!schema) continue;
+          const codeSchema = schemaAtPath(doc, schema, 'code');
+          if (!codeSchema) continue;
+          const vals = enumOf(doc, codeSchema);
+          if (vals) {
+            for (const v of vals) if (typeof v === 'string') out.add(v);
+          }
+        }
+      }
+    }
+  }
+  return [...out];
 }
 
 const seg = (k: string) => (/^[A-Za-z0-9_-]+$/.test(k) ? `.${k}` : `[${JSON.stringify(k)}]`);

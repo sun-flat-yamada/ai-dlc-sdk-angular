@@ -86,8 +86,8 @@ describe('runFullLoop (dry-run)', () => {
       skills: ['04-self-healing-fix'],
     });
     expect(run.iterations[0]!.gates.map((g) => `${g.gate}:${g.status}`)).toEqual([
-      'inputs:pass',
       'boundary:pass',
+      'inputs:pass',
       'build:skipped',
       'lint:skipped',
       'unit:skipped',

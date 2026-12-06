@@ -51,3 +51,16 @@ jobs:
         with:
           fail-on-severity: moderate
           comment-summary-in-pr: on-failure
+
+  npm-audit:
+    name: npm audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Audit runtime dependencies (strict)
+        run: npm audit --omit=dev --audit-level=moderate
+      - name: Audit full lockfile (advisory summary)
+        run: npm audit --audit-level=moderate || true

@@ -107,7 +107,9 @@ describe('Angular 12 device-control GUI guide & kit', () => {
             c
               .trim()
               .replace(/<br\s*\/?>/gi, '\n')
-              .replace(/^`|`$/g, ''),
+              .split('\n')
+              .map((l) => l.trim().replace(/^`|`$/g, ''))
+              .join('\n'),
           );
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('SubsystemTests');
@@ -197,7 +199,7 @@ describe('Angular 12 device-control GUI guide & kit', () => {
       };
       const servers = cfg.mcpServers ?? cfg.servers;
       expect(servers).toBeDefined();
-      expect(servers?.['angular-cli']?.args).toContain(`@angular/cli@${cliVersion}`);
+      expect(servers?.['angular-cli']?.args?.join(' ')).toContain(`@angular/cli@${cliVersion}`);
       if (relMcp.endsWith('vscode-mcp.json')) {
         expect(cfg.servers?.['graphify']?.type).toBe('stdio');
         expect(cfg.servers?.['graphify']?.args).toContain(
@@ -244,6 +246,19 @@ describe('Angular 12 device-control GUI guide & kit', () => {
       expect(scriptText).not.toContain('v$(node -v)');
     } finally {
       rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('uses npm run aidlc:subsystem and Dual-Node-safe MCP configs in ng12 kit (issue #69)', () => {
+    const skillsDir = path.join(kitRoot, 'skills');
+    for (const dir of readdirSync(skillsDir)) {
+      const md = readFileSync(path.join(skillsDir, dir, 'SKILL.md'), 'utf8');
+      expect(md, dir).not.toMatch(/^\s*npx playwright\b/m);
+      expect(md, dir).not.toMatch(/^\s*graphify update \.\s*$/m);
+    }
+    for (const mcpFile of ['vscode-mcp.json', 'claude-mcp.json', 'kiro-mcp.json']) {
+      const mcpText = read(`docs/angular12-device-gui/kit/configs/mcp/${mcpFile}`);
+      expect(mcpText, mcpFile).toContain('aidlc-node');
     }
   });
 });

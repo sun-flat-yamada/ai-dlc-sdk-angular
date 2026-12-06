@@ -33,7 +33,8 @@ import { exec, stripAnsi, tail } from './lib/exec.js';
 import { harnessCommand } from './lib/toolchain.js';
 import { isMain, log, rel, runCli } from './lib/cli.js';
 import { enforceSandbox } from './lib/sandbox.js';
-import { EVALUATED_ANNOTATION, KILLED_ANNOTATION } from './lib/mutants.js';
+import { KILLED_ANNOTATION } from './lib/mutants.js';
+import { BoundaryPolicy } from './lib/boundary.js';
 import {
   PlaywrightTestResult,
   caseIdsInTitle,
@@ -44,6 +45,7 @@ import {
   parseKarmaTotals,
   parseLcov,
   parseLintErrors,
+  parsePlaywrightErrors,
   parsePlaywrightReport,
   parseVitestFailures,
 } from './lib/output-parsers.js';
@@ -57,7 +59,7 @@ import {
 import { GateName, GateResult } from './lib/telemetry.js';
 import { analyzeGeneratedTests } from './lib/test-structure.js';
 
-export const GATE_ORDER: GateName[] = ['inputs', 'boundary', 'build', 'lint', 'unit', 'subsystem'];
+export const GATE_ORDER: GateName[] = ['boundary', 'inputs', 'build', 'lint', 'unit', 'subsystem'];
 
 export interface GateRunOptions {
   only?: GateName[];
@@ -66,6 +68,8 @@ export interface GateRunOptions {
   /** Revert boundary violations (used by the loop). */
   revertViolations?: boolean;
   baseline?: string;
+  /** In-memory boundary policy captured before the agent ran. */
+  policy?: BoundaryPolicy;
   /**
    * Hash of the Excel-derived cases that the orchestrator computed at the start of the run and keeps
    * in memory. When set, Gate 4 also requires `baseline.json` to exist (it is never deleted mid-run).
@@ -191,10 +195,11 @@ export async function runUnitGate(
   const karma = parseKarmaTotals(output);
   const failures =
     r.exitCode === 0 ? [] : karma ? parseKarmaFailures(output) : parseVitestFailures(r.output);
-  const passed =
-    karma?.passed ?? Number(/Tests\s+(?:\d+ failed \| )?(\d+) passed/.exec(output)?.[1] ?? 0);
-  const failed = karma?.failed ?? Number(/Tests\s+(\d+) failed/.exec(output)?.[1] ?? 0);
-  const metrics: Record<string, number> = { passed, failed };
+  const passed = karma?.passed ?? Number(/Tests\s+(?:.*\|\s*)?(\d+) passed/.exec(output)?.[1] ?? 0);
+  const failed = karma?.failed ?? Number(/Tests\s+(?:.*\|\s*)?(\d+) failed/.exec(output)?.[1] ?? 0);
+  const skippedCount =
+    karma?.skipped ?? Number(/Tests\s+(?:.*\|\s*)?(\d+) skipped/.exec(output)?.[1] ?? 0);
+  const metrics: Record<string, number> = { passed, failed, skipped: skippedCount };
   if (r.exitCode !== 0) {
     return {
       gate: 'unit',
@@ -204,6 +209,22 @@ export async function runUnitGate(
       failures: failures.length ? failures : [{ where: 'unit', message: tail(output, 8) }],
       metrics,
       logTail: tail(output, 80),
+    };
+  }
+  if (skippedCount > 0 || passed === 0) {
+    const message =
+      skippedCount > 0
+        ? `${skippedCount} unit test(s) were skipped. Never use it.skip, xit, test.skip or .only.`
+        : '0 unit tests passed. Write and run unit tests before passing Gate 3.';
+    return {
+      gate: 'unit',
+      status: 'fail',
+      durationMs: r.durationMs,
+      summary:
+        skippedCount > 0 ? `Unit tests skipped (${skippedCount})` : 'No unit tests ran (0 passed)',
+      failures: [{ where: 'unit', message }],
+      metrics,
+      logTail: tail(output, 40),
     };
   }
   if (gate.coverage && summaryFile) {
@@ -421,14 +442,27 @@ export async function runSubsystemGate(
       logTail: tail(stripAnsi(r.output), 80),
     };
   }
-  const results = parsePlaywrightReport(readFileSync(reportFile, 'utf8'));
+  const reportJson = readFileSync(reportFile, 'utf8');
+  const reportErrors = parsePlaywrightErrors(reportJson);
+  const results = parsePlaywrightReport(reportJson);
   const byCase = new Map<string, typeof results>();
+  const untitledFailures: GateResult['failures'] = [];
   for (const t of results) {
-    for (const id of caseIdsInTitle(t.title)) {
+    const ids = caseIdsInTitle(t.title);
+    if (ids.length === 0 && t.status !== 'passed') {
+      untitledFailures.push({
+        where: t.title || t.file || 'playwright',
+        message:
+          t.status === 'skipped'
+            ? 'Skipped tests do not count — implement it.'
+            : (t.error ?? t.status),
+      });
+    }
+    for (const id of ids) {
       byCase.set(id, [...(byCase.get(id) ?? []), t]);
     }
   }
-  const failures: GateResult['failures'] = [];
+  const failures: GateResult['failures'] = [...reportErrors, ...untitledFailures];
   let passedCases = 0;
   for (const c of cases.cases) {
     const tests = byCase.get(c.id) ?? [];
@@ -466,6 +500,14 @@ export async function runSubsystemGate(
       where: id,
       message: 'Test refers to a case ID that is not in the Excel specification.',
     });
+  if ((r.exitCode !== 0 || r.timedOut) && failures.length === 0) {
+    failures.push({
+      where: 'playwright',
+      message: r.timedOut
+        ? `Playwright timed out after ${gate.timeoutMinutes} minute(s).`
+        : `Playwright exited with code ${r.exitCode}.`,
+    });
+  }
   const passRate = cases.cases.length ? passedCases / cases.cases.length : 0;
   const baseMetrics = {
     cases: cases.cases.length,
@@ -473,7 +515,8 @@ export async function runSubsystemGate(
     passRate,
     tests: results.length,
   };
-  let pass = failures.length === 0 && passRate >= gate.minPassRate;
+  let pass =
+    failures.length === 0 && r.exitCode === 0 && !r.timedOut && passRate >= gate.minPassRate;
   const metrics: Record<string, number> = { ...baseMetrics };
   if (pass && options.mutation && gate.mutation.enabled) {
     log.step('Gate: subsystem — mutation check (once per run)');
@@ -501,8 +544,9 @@ export async function runSubsystemGate(
 }
 
 /**
- * Lines of `expectedUi` that no mutant made fail. A line counts as detected when its `expectUi`
- * assertion failed under a mutant, or when the test failed before it reached the line.
+ * Lines of `expectedUi` that no mutant made fail. A line counts as detected only when its
+ * `expectUi` assertion actually ran and failed under a mutant (`KILLED_ANNOTATION`); failing
+ * earlier in navigation/setup never credits unevaluated lines.
  */
 export function mutationSurvivors(
   cases: readonly SubsystemCase[],
@@ -511,18 +555,7 @@ export function mutationSurvivors(
   const killed = new Set<string>();
   for (const t of results) {
     const notes = t.annotations ?? [];
-    const evaluated = new Set(
-      notes.filter((a) => a.type === EVALUATED_ANNOTATION).map((a) => a.description),
-    );
     for (const a of notes) if (a.type === KILLED_ANNOTATION) killed.add(a.description);
-    if (t.status === 'passed') continue;
-    for (const id of caseIdsInTitle(t.title)) {
-      const c = cases.find((x) => x.id === id);
-      c?.expectedUi.forEach((_, i) => {
-        const key = verifiedKey(id, 'ui', i);
-        if (!evaluated.has(key)) killed.add(key);
-      });
-    }
   }
   const survivors: { id: string; index: number; line: string }[] = [];
   let lines = 0;
@@ -617,6 +650,7 @@ export async function runGates(
         await runBoundaryGuard(paths, {
           baseline,
           revert: options.revertViolations ?? false,
+          ...(options.policy ? { policy: options.policy } : {}),
           ...(options.dependencies ? { dependencies: options.dependencies } : {}),
           ...(options.repository ? { repository: options.repository } : {}),
         })

@@ -12,9 +12,11 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   BoundaryClassifier,
+  BoundaryPolicy,
   BoundaryReport,
   evaluateChanges,
   loadBoundaryPolicy,
+  parseBoundaryPolicy,
 } from './lib/boundary.js';
 import { AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
 import { DependencyGuard } from './lib/dependency-guard.js';
@@ -25,7 +27,7 @@ import {
   ReferenceRemoval,
 } from './lib/reference-removal.js';
 import { RepositoryGuard } from './lib/repository-guard.js';
-import { isMain, log, runCli } from './lib/cli.js';
+import { isMain, log, rel, runCli } from './lib/cli.js';
 import { enforceSandbox } from './lib/sandbox.js';
 import { GateResult, writeJsonAtomic } from './lib/telemetry.js';
 
@@ -67,6 +69,12 @@ export async function recordBaseline(
 export interface GuardOptions {
   baseline: string;
   revert: boolean;
+  /**
+   * In-memory boundary policy captured before the agent ran. When omitted (standalone guard runs),
+   * the policy is read from the baseline commit blob so working-tree edits to `boundary-policy.yaml`
+   * cannot weaken Gate 1.
+   */
+  policy?: BoundaryPolicy;
   /** Fingerprint of git-ignored directories (node_modules) captured before the agent ran. */
   dependencies?: DependencyGuard;
   /**
@@ -83,9 +91,16 @@ export async function runBoundaryGuard(
 ): Promise<{ report: BoundaryReport; gate: GateResult; reverted: string[] }> {
   const started = Date.now();
   const git = new Git(paths.root);
-  const classifier = new BoundaryClassifier(loadBoundaryPolicy(paths.boundaryPolicy));
   const repo = options.repository ? await options.repository.check(options.revert) : [];
   const { base, tree, changes } = await git.snapshotChanges(options.baseline);
+  const policyRel = rel(paths.root, paths.boundaryPolicy);
+  const baselinePolicyBlob = options.policy ? undefined : await git.readBlob(base, policyRel);
+  const policy =
+    options.policy ??
+    (baselinePolicyBlob !== undefined
+      ? parseBoundaryPolicy(baselinePolicyBlob, `${base}:${policyRel}`)
+      : loadBoundaryPolicy(paths.boundaryPolicy));
+  const classifier = new BoundaryClassifier(policy);
   const referenceRemovals = classifier.policy.removeReferencesToDeleted
     ? await analyseReferenceRemovals(git, classifier, base, tree, changes)
     : undefined;

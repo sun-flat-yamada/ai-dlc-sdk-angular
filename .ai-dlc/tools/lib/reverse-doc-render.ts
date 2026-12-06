@@ -20,6 +20,7 @@ export function apiKey(p: string): string {
     .replace(/^\/+/, '')
     .replace(/^api\/v\d+\//, '')
     .replace(/\$\{[^}]+\}/g, '{param}')
+    .replace(/\{[^}]+\}/g, '{param}')
     .toLowerCase();
 }
 
@@ -99,7 +100,12 @@ export function renderPlaceholders(
   const traceRows = facts.subsystemCases.map((c) => {
     const impl = facts.services.filter((s) =>
       s.apiCalls.some((a) =>
-        c.expectedApi.some((e) => apiKey(e.split(' ')[1] ?? '') === apiKey(a.path)),
+        c.expectedApi.some((e) => {
+          const [method = '', reqPath = ''] = e.split(/\s+/);
+          return (
+            method.toUpperCase() === a.method.toUpperCase() && apiKey(reqPath) === apiKey(a.path)
+          );
+        }),
       ),
     );
     return [

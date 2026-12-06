@@ -3,7 +3,7 @@
 The SDK ships its own isolated execution environment in [`.devcontainer/`](../.devcontainer/).
 **Every SDK operation runs inside it**: installing dependencies, the AI-DLC loop with GitHub Copilot
 CLI, the gates (Angular build / lint / unit tests, Playwright), the repository quality gate and CI.
-The host needs only **Docker** and **Node.js** (to start the launcher); it never runs `npm ci`, the
+The host needs only **Docker** and **Node.js** (`22.22+`, `24.15+`, or `26+`, to start the launcher); it never runs `npm ci`, the
 agent or any project code.
 
 ```mermaid

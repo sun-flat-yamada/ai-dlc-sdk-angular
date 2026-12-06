@@ -53,7 +53,7 @@ flowchart LR
 ## クイックスタート
 
 すべての処理は同梱の **Sandbox** 内で実行します（[docs/sandbox.md](docs/sandbox.md)、英語）。ホストに必要なのは
-Docker と Node.js だけで、ホスト側で `npm ci` は実行しません。VS Code の **Reopen in Container** でも同じ環境が開きます。
+Docker と Node.js（`22.22+` / `24.15+` / `26+`）だけで、ホスト側で `npm ci` は実行しません。VS Code の **Reopen in Container** でも同じ環境が開きます。
 
 ```bash
 npm run sandbox -- up            # Sandbox をビルドして起動（ファイアウォール、npm ci、Copilot CLI、Chromium）
@@ -122,7 +122,7 @@ Excel のテストケースも `@ui-id` で要素を指すため、要件から�
 | `npm run aidlc:check-openapi` | OpenAPI 単体の契約・`x-review` たたき台検査（`openapi-review.md` 出力） |
 | `npm run aidlc:validate-inputs` | Gate 0: `ui-bindings.yaml` ⇄ HTML ⇄ OpenAPI ⇄ `device-model.yaml` ⇄ 要件 ⇄ Excel。`binding-matrix.md`（`safety-matrix.md`）も出力 |
 | `npm run aidlc:guard` | baseline に対する境界チェック（`--revert`、`--snapshot`、`--baseline <ref>`） |
-| `npm run aidlc:gate` | Gate 0-4（`--only build,unit`、`--json`） |
+| `npm run aidlc:gate` | Gate 0-4（`--only build,unit`、`--mutation`、`--json`） |
 | `npm run aidlc:run` | ループ全体（`--max-iterations N`、`--dry-run`、`--skip-post`、`--allow-dirty`、`--no-revert`） |
 | `npm run aidlc:reverse-doc` | リバース設計書のみ生成 |
 | `npm run aidlc:qcd` | QCD 比較レポート（`--run-id`） |

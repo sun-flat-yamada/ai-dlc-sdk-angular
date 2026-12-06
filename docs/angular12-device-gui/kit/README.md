@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | `configs/AGENTS.md` | `<TARGET>/AGENTS.md`<br/>（※ Claude Code 併用時は `@AGENTS.md` と記載した `<TARGET>/CLAUDE.md` も作成） | AI エージェント共通憲法。Angular 12 構文フェンス・Graphify 優先探索・MCP 制限を強制 |
 | `configs/dual-node-ng.sh` | `<TARGET>/scripts/dual-node-ng.sh`（`chmod +x` 必須） | Node 22/24 環境から Angular 12 用 Node 14/16 へ切り替えて `ng` を実行するラッパー |
-| `configs/aidlc.config.ng12.yaml` | `<TARGET>/.ai-dlc/config/aidlc.config.yaml` | `project.name` / `angularProject` と `summaryFile` 内のプロジェクト名を `<TARGET>/angular.json` に合わせる |
+| `configs/aidlc.config.ng12.yaml` | `<TARGET>/.ai-dlc/ng12-kit/aidlc.config.ng12.yaml`（マージ参照雛形） | `aidlc:install` が生成した `.ai-dlc/config/aidlc.config.yaml` を丸ごと上書きせず、`skills:` や `copilot.promptTemplate` 等をマージする |
 | `configs/boundary-policy.ng12.yaml` | `<TARGET>/.ai-dlc/config/boundary-policy.yaml` | 既存フォルダ構成と今回実装する `features/<screen>` / `api/<resource>` パスに合わせて調整する |
 | `configs/mcp/vscode-mcp.json` | `<TARGET>/.vscode/mcp.json`（VS Code / GitHub Copilot 利用時） | `graphify-mcp` と `@angular/cli@22 mcp --read-only --local-only`（`NG_DISABLE_VERSION_CHECK=true`）の登録 |
 | `configs/mcp/claude-mcp.json` | `<TARGET>/.mcp.json`（Claude Code 利用時） | 同上（Claude Code 形式） |

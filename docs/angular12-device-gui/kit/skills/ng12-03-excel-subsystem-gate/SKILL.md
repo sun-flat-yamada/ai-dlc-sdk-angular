@@ -85,11 +85,11 @@ test.describe('装置制御ダッシュボード', () => {
 
 - **実装前（Skill `ng12-02` 着手前）**:
   ```bash
-  npx playwright test --config .ai-dlc/tools/playwright.subsystem.config.ts --list
+  npm run aidlc:subsystem -- --list
   ```
   全ケース ID が構文エラーなく列挙されることを確認する。
 - **実装後（Skill `ng12-02` 完了後）**:
   ```bash
-  npm run aidlc:gate -- --only subsystem
+  npm run aidlc:gate -- --only subsystem --mutation
   ```
   Excel ハッシュ検証・AST 検査・Playwright 実行・ミューテーション検査すべてが `PASS` することを確認する。

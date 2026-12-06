@@ -139,6 +139,33 @@ describe('calculateQcd', () => {
     expect(r.delivery.reductionRate).toBeCloseTo(46 / 48);
   });
 
+  it('marks creditsAreIncomplete when usage only contains tokens and no credits/premiumRequests (issue #66)', async () => {
+    const { parseUsageFile } = await import('../lib/telemetry.js');
+    const tokenOnlyUsage = parseUsageFile(
+      JSON.stringify({ input_tokens: 1200, output_tokens: 400 }),
+    );
+    expect(tokenOnlyUsage).toEqual({ inputTokens: 1200, outputTokens: 400 });
+    expect(tokenOnlyUsage?.aiCredits).toBeUndefined();
+    const tokenOnlyRun: RunRecord = {
+      ...run,
+      iterations: [
+        {
+          ...run.iterations[0]!,
+          copilotCalls: [
+            {
+              ...call('implement', 0),
+              usage: tokenOnlyUsage,
+            },
+          ],
+        },
+      ],
+    };
+    const r = calculateQcd(tokenOnlyRun, human, config);
+    expect(r.cost.ai.creditsAreIncomplete).toBe(true);
+    expect(r.cost.ai.aiCredits).toBeNull();
+    expect(r.cost.reductionRate).toBeNull();
+  });
+
   it('does not report reductions for dry-runs or runs that did not pass', () => {
     for (const r of [
       calculateQcd({ ...run, dryRun: true }, human, config),

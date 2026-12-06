@@ -70,10 +70,20 @@ export function extractComponent(
   if (!/@Component\s*\(/.test(source)) return undefined;
   const className = /export\s+class\s+(\w+)/.exec(source)?.[1] ?? '';
   const selector = /selector:\s*['"]([^'"]+)['"]/.exec(source)?.[1] ?? '';
-  const usesServices = unique(
-    [...source.matchAll(/inject\(\s*(\w+)\s*\)/g)].map((m) => m[1]!),
-  ).filter(
-    (s) => !['Router', 'DestroyRef', 'ActivatedRoute', 'ElementRef', 'Injector'].includes(s),
+  const injected = [...source.matchAll(/inject\(\s*(\w+)\s*\)/g)].map((m) => m[1]!);
+  const ctorBlock = /constructor\s*\(([\s\S]*?)\)\s*\{/.exec(source)?.[1] ?? '';
+  const ctorTypes = [...ctorBlock.matchAll(/:\s*([A-Z]\w+)/g)].map((m) => m[1]!);
+  const usesServices = unique([...injected, ...ctorTypes]).filter(
+    (s) =>
+      ![
+        'Router',
+        'DestroyRef',
+        'ActivatedRoute',
+        'ElementRef',
+        'Injector',
+        'ChangeDetectorRef',
+        'FormBuilder',
+      ].includes(s),
   );
   const testIds = unique(
     [...source.matchAll(/data-testid="([^"]+)"|testId="([^"]+)"/g)].map((m) => (m[1] ?? m[2])!),
@@ -131,7 +141,9 @@ export function collectFacts(
     const service = extractService(source);
     if (service) services.push({ file: relPath, zone, hasSpec, ...service });
   }
-  const routesFile = path.join(root, 'src', 'app', 'app.routes.ts');
+  const appRoutes = path.join(root, 'src', 'app', 'app.routes.ts');
+  const routingModule = path.join(root, 'src', 'app', 'app-routing.module.ts');
+  const routesFile = existsSync(appRoutes) ? appRoutes : routingModule;
   const cases = existsSync(paths.subsystemCases)
     ? (JSON.parse(readFileSync(paths.subsystemCases, 'utf8')) as SubsystemCaseFile).cases
     : [];

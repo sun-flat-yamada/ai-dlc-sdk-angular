@@ -23,7 +23,12 @@ import { convertWorkbooks, findWorkbooks } from './excel-to-test-ast.js';
 import { allGatesPassed, runGates } from './gate-runner.js';
 import { inputsGate, renderBindingMatrix, validateInputs } from './validate-inputs.js';
 import { writeQcdReport } from './qcd-calculator.js';
-import { BoundaryClassifier, evaluateChanges, loadBoundaryPolicy } from './lib/boundary.js';
+import {
+  BoundaryClassifier,
+  BoundaryPolicy,
+  evaluateChanges,
+  loadBoundaryPolicy,
+} from './lib/boundary.js';
 import { AidlcConfig, AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
 import { exec } from './lib/exec.js';
 import { inspectAngular } from './lib/angular-env.js';
@@ -321,6 +326,7 @@ export interface PostProcessOptions {
   dryRun: boolean;
   /** Restore changes made outside the allowed paths (off with --no-revert or in a dry-run). */
   revert: boolean;
+  policy?: BoundaryPolicy;
   dependencies?: DependencyGuard;
 }
 
@@ -363,7 +369,7 @@ async function postProcess(
 ): Promise<void> {
   const { dryRun } = options;
   const git = new Git(paths.root);
-  const policy = loadBoundaryPolicy(paths.boundaryPolicy);
+  const policy = options.policy ?? loadBoundaryPolicy(paths.boundaryPolicy);
   const changes = run.baseline ? await git.changesSince(run.baseline) : [];
   const facts = collectFacts(paths, policy, run.baseline, changes);
   const factsFile = path.join(paths.outputs.reverseDocs, 'reverse-doc-facts.json');
@@ -536,6 +542,7 @@ export async function runFullLoop(
         revertViolations:
           options.revert && config.loop.autoRevertBoundaryViolations && !options.dryRun,
         baseline: baseline.sha,
+        policy,
         // Gate 4 trusts this in-memory hash, never files the agent can rewrite.
         expectedCasesSha256: cases.casesSha256,
         ...(dependencies ? { dependencies } : {}),
@@ -580,6 +587,7 @@ export async function runFullLoop(
       await postProcess(paths, config, run, path.join(workDir, 'post'), {
         dryRun: options.dryRun,
         revert: options.revert && config.loop.autoRevertBoundaryViolations && !options.dryRun,
+        policy,
         ...(dependencies ? { dependencies } : {}),
       });
     }

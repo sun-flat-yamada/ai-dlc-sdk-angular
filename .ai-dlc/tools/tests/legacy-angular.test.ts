@@ -141,13 +141,19 @@ describe('older test runners and linters in the gate output', () => {
       'Chrome Headless 120.0.0 (Linux x86_64): Executed 3 of 3 (1 FAILED) (0.2 secs / 0.1 secs)',
       'TOTAL: 1 FAILED, 2 SUCCESS',
     ].join('\n');
-    expect(parseKarmaTotals(out)).toEqual({ passed: 2, failed: 1 });
+    expect(parseKarmaTotals(out)).toEqual({ passed: 2, failed: 1, skipped: 0 });
     expect(parseKarmaFailures(out)).toEqual([
       { where: 'AppComponent should render title', message: "Error: Expected 'a' to be 'b'." },
     ]);
     expect(parseKarmaTotals('Executed 4 of 4 SUCCESS (0.1 secs / 0.05 secs)')).toEqual({
       passed: 4,
       failed: 0,
+      skipped: 0,
+    });
+    expect(parseKarmaTotals('Executed 2 of 4 (skipped 2) SUCCESS (0.1 secs / 0.05 secs)')).toEqual({
+      passed: 2,
+      failed: 0,
+      skipped: 2,
     });
     expect(parseKarmaTotals('Tests  4 passed (4)')).toBeUndefined();
   });
