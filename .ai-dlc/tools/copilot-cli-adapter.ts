@@ -11,7 +11,14 @@
  *   npm exec tsx .ai-dlc/tools/copilot-cli-adapter.ts -- --prompt-file p.md [--dry-run]
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { AidlcConfig, AidlcPaths, findRepoRoot, loadConfig, resolvePaths } from './lib/config.js';
@@ -44,16 +51,28 @@ export function buildCommand(config: AidlcConfig, values: Record<string, string>
   return [config.copilot.command, ...renderArgs(config.copilot.args, values)];
 }
 
+export function pathFingerprint(abs: string): string {
+  let stat;
+  try {
+    stat = lstatSync(abs);
+  } catch {
+    return 'deleted';
+  }
+  if (stat.isSymbolicLink()) {
+    return `symlink:${createHash('sha1').update(readlinkSync(abs)).digest('hex')}`;
+  }
+  if (stat.isDirectory()) return 'dir';
+  if (stat.isFile()) return createHash('sha1').update(readFileSync(abs)).digest('hex');
+  return 'other';
+}
+
 /** Content fingerprint of every dirty path, used to list the files a call changed. */
 async function dirtyFingerprint(git: Git, root: string): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   for (const line of await git.statusLines()) {
     const file = line.slice(3).replace(/^"|"$/g, '').split(' -> ').pop()!;
     const abs = path.join(root, file);
-    const hash = existsSync(abs)
-      ? createHash('sha1').update(readFileSync(abs)).digest('hex')
-      : 'deleted';
-    map.set(file, `${line.slice(0, 2)}:${hash}`);
+    map.set(file, `${line.slice(0, 2)}:${pathFingerprint(abs)}`);
   }
   return map;
 }

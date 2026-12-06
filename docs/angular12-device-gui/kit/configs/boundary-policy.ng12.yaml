@@ -39,6 +39,10 @@ zones:
       - .ai-dlc/inputs/**
       - .ai-dlc/tools/**
       - .ai-dlc/references/**
+      - .ai-dlc/ng12-kit/**
+      - .ai-dlc/prompts/**
+      - .ai-dlc/package.json
+      - .ai-dlc/package-lock.json
       - .github/**
       - .claude/**
       - .kiro/**
@@ -75,6 +79,7 @@ zones:
       - dist/**
       - coverage/**
       - node_modules/**
+      - .ai-dlc/node_modules/**
       - .angular/**
       - src/assets/**
       - e2e/**
