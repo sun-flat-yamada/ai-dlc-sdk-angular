@@ -279,6 +279,8 @@ export class Git {
       { cwd: this.cwd, env: { ...HARDENED_GIT_ENV } },
     );
     if (probe.exitCode === 0) {
+      // If the path was replaced with a directory or symlink, remove it before checkout.
+      await rm(path.join(this.cwd, file), { recursive: true, force: true });
       await this.run(['checkout', baseline, '--', file]);
       await this.run(['reset', '-q', '--', file], true);
     } else {

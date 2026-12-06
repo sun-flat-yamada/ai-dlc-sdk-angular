@@ -145,13 +145,13 @@ export function renderPlaceholders(
     ),
     componentDiagram: diagram.join('\n'),
     componentTable: table(
-      ['Component', 'Selector', 'Zone', 'Uses', 'data-testid', 'Unit test'],
+      ['Component', 'Selector', 'Zone', 'Uses', 'data-ui-id', 'Unit test'],
       facts.components.map((c) => [
         code(c.className),
         code(c.selector),
         c.zone,
         c.usesServices.map(code).join(', ') || '—',
-        c.testIds.map(code).join(', ') || '—',
+        c.uiIds.map(code).join(', ') || '—',
         c.hasSpec ? '✅' : '❌',
       ]),
     ),

@@ -230,6 +230,7 @@ interface PwSuite {
     file?: string;
     tests?: {
       status?: string;
+      expectedStatus?: string;
       projectName?: string;
       annotations?: { type: string; description?: string }[];
       results?: {
@@ -270,7 +271,9 @@ export function parsePlaywrightReport(json: string): PlaywrightTestResult[] {
         let status: PlaywrightTestResult['status'];
         if (t.status === 'skipped' || last?.status === 'skipped') status = 'skipped';
         else if (t.status === 'flaky') status = 'flaky';
-        else if (t.status === 'expected') status = 'passed';
+        else if (t.expectedStatus === 'failed') status = 'failed';
+        else if (t.status === 'expected' && (!last?.status || last.status === 'passed'))
+          status = 'passed';
         else status = (last?.status as PlaywrightTestResult['status']) ?? 'failed';
         if (status === 'passed' && t.status === 'unexpected') status = 'failed';
         const error = results.map((r) => r.error?.message).find(Boolean);

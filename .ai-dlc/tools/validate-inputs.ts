@@ -354,7 +354,17 @@ export function validateInputs(paths: AidlcPaths): ValidationResult {
   let loadedCases: SubsystemCaseFile | undefined;
   if (existsSync(paths.subsystemCases)) {
     try {
-      loadedCases = JSON.parse(readFileSync(paths.subsystemCases, 'utf8')) as SubsystemCaseFile;
+      const parsedCases = JSON.parse(
+        readFileSync(paths.subsystemCases, 'utf8'),
+      ) as Partial<SubsystemCaseFile>;
+      if (!parsedCases || !Array.isArray(parsedCases.cases)) {
+        err(
+          rel(paths.root, paths.subsystemCases),
+          'invalid subsystem-cases.json: missing "cases" array',
+        );
+      } else {
+        loadedCases = parsedCases as SubsystemCaseFile;
+      }
     } catch (e) {
       err(
         rel(paths.root, paths.subsystemCases),
