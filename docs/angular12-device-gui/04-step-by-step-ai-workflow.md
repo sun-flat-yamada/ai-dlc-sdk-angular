@@ -86,7 +86,7 @@ sequenceDiagram
    `bash docs/angular12-device-gui/kit/install.sh <target> --host claude,copilot,kiro` を実行し、全 8 Skills（`ng12-00`〜`ng12-07`）、`scripts/dual-node-ng.sh`、プロンプト集、設定雛形を配置する。
 3. ルートに `AGENTS.md`（Claude Code 併用の場合は `@AGENTS.md` と書いた `CLAUDE.md`、Copilot 併用の場合は `.github/copilot-instructions.md` に `copilot-instructions.ng12.md`）を配置する。
 4. `.ai-dlc/config/aidlc.config.yaml`（Step 1 で自動生成済み）に、`.ai-dlc/ng12-kit/aidlc.config.ng12.yaml` から `skills:`（`ng12-01`〜`ng12-05`）や `copilot.promptTemplate` 等をマージし、`boundary-policy.yaml` に `boundary-policy.ng12.yaml` を反映する。
-5. 使用する AI ツールに合わせて MCP 設定（[kit/configs/mcp/](kit/configs/mcp/)）を配置する（`graphify-mcp` と `@angular/cli@22.2.7 mcp --read-only --local-only` の 2 サーバー構成）。
+5. 使用する AI ツールに合わせて MCP 設定（[kit/configs/mcp/](kit/configs/mcp/)）を配置する（`graphify-mcp` と `@angular/cli@22.3.0 mcp --read-only --local-only` の 2 サーバー構成）。
 6. `aidlc-workflows` を利用する場合は `aidlc config --harness <claude|copilot|kiro|cursor> --project-dir . --yes` を実行後、`aidlc/spaces/default/memory/project.md` と `aidlc/spaces/default/memory/phases/construction.md` に本キットの [kit/configs/aidlc-memory/](kit/configs/aidlc-memory/) を反映する。
 7. **Sandbox の起動（ホスト側で実行）**:
    ```bash

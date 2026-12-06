@@ -10,7 +10,7 @@
       "command": "sh",
       "args": [
         "-c",
-        "if [ -x /usr/local/bin/aidlc-node ]; then PATH=\"/usr/local/bin:$PATH\"; fi; exec npx -y @angular/cli@22.2.7 mcp --read-only --local-only"
+        "if [ -x /usr/local/bin/aidlc-node ]; then PATH=\"/usr/local/bin:$PATH\"; fi; exec npx -y @angular/cli@22.3.0 mcp --read-only --local-only"
       ],
       "env": {
         "NG_DISABLE_VERSION_CHECK": "true"
