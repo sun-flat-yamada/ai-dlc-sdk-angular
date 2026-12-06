@@ -250,7 +250,24 @@ export async function runUnitGate(
         metrics,
       };
     }
-    const cov = fallback ?? parseCoverageSummary(readFileSync(summaryFile, 'utf8'));
+    let cov: ReturnType<typeof parseCoverageSummary>;
+    try {
+      cov = fallback ?? parseCoverageSummary(readFileSync(summaryFile, 'utf8'));
+    } catch (e) {
+      return {
+        gate: 'unit',
+        status: 'fail',
+        durationMs: r.durationMs,
+        summary: `Invalid coverage summary JSON: ${rel(paths.root, summaryFile)}`,
+        failures: [
+          {
+            where: rel(paths.root, summaryFile),
+            message: `Failed to parse coverage summary: ${e instanceof Error ? e.message : String(e)}`,
+          },
+        ],
+        metrics,
+      };
+    }
     Object.assign(metrics, {
       coverageStatements: cov.statements,
       coverageBranches: cov.branches,
@@ -443,8 +460,22 @@ export async function runSubsystemGate(
     };
   }
   const reportJson = readFileSync(reportFile, 'utf8');
-  const reportErrors = parsePlaywrightErrors(reportJson);
-  const results = parsePlaywrightReport(reportJson);
+  let reportErrors: GateResult['failures'];
+  let results: PlaywrightTestResult[];
+  try {
+    reportErrors = parsePlaywrightErrors(reportJson);
+    results = parsePlaywrightReport(reportJson);
+  } catch (e) {
+    return {
+      ...fail(`Invalid Playwright report JSON: ${rel(paths.root, reportFile)}`, [
+        {
+          where: rel(paths.root, reportFile),
+          message: `Failed to parse Playwright report: ${e instanceof Error ? e.message : String(e)}`,
+        },
+      ]),
+      logTail: tail(stripAnsi(r.output), 60),
+    };
+  }
   const byCase = new Map<string, typeof results>();
   const untitledFailures: GateResult['failures'] = [];
   for (const t of results) {

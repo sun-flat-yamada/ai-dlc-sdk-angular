@@ -12,7 +12,7 @@ export interface ComponentFact {
   selector: string;
   zone: Classification;
   usesServices: string[];
-  testIds: string[];
+  uiIds: string[];
   hasSpec: boolean;
 }
 
@@ -66,7 +66,8 @@ const unique = <T>(xs: T[]) => [...new Set(xs)];
 
 export function extractComponent(
   source: string,
-): Pick<ComponentFact, 'className' | 'selector' | 'usesServices' | 'testIds'> | undefined {
+  templateHtml = '',
+): Pick<ComponentFact, 'className' | 'selector' | 'usesServices' | 'uiIds'> | undefined {
   if (!/@Component\s*\(/.test(source)) return undefined;
   const className = /export\s+class\s+(\w+)/.exec(source)?.[1] ?? '';
   const selector = /selector:\s*['"]([^'"]+)['"]/.exec(source)?.[1] ?? '';
@@ -85,10 +86,15 @@ export function extractComponent(
         'FormBuilder',
       ].includes(s),
   );
-  const testIds = unique(
-    [...source.matchAll(/data-testid="([^"]+)"|testId="([^"]+)"/g)].map((m) => (m[1] ?? m[2])!),
+  const combined = `${source}\n${templateHtml}`;
+  const uiIds = unique(
+    [
+      ...combined.matchAll(
+        /data-ui-id\s*=\s*["']([^"']+)["']|\[attr\.data-ui-id\]\s*=\s*["']'([^']+)'["']|\buiId\s*=\s*["']([^"']+)["']|\[uiId\]\s*=\s*["']'([^']+)'["']/g,
+      ),
+    ].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4])!),
   );
-  return { className, selector, usesServices, testIds };
+  return { className, selector, usesServices, uiIds };
 }
 
 export function extractService(
@@ -136,7 +142,10 @@ export function collectFacts(
     const relPath = rel(root, file);
     const hasSpec = existsSync(file.replace(/\.ts$/, '.spec.ts'));
     const zone = classifier.classify(relPath);
-    const component = extractComponent(source);
+    const tplMatch = /templateUrl:\s*['"]([^'"]+)['"]/.exec(source);
+    const tplFile = tplMatch ? path.resolve(path.dirname(file), tplMatch[1]!) : undefined;
+    const templateHtml = tplFile && existsSync(tplFile) ? readFileSync(tplFile, 'utf8') : '';
+    const component = extractComponent(source, templateHtml);
     if (component) components.push({ file: relPath, zone, hasSpec, ...component });
     const service = extractService(source);
     if (service) services.push({ file: relPath, zone, hasSpec, ...service });

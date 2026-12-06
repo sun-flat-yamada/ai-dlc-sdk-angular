@@ -99,14 +99,31 @@ export interface DeviceApiRecorder {
   requests: RecordedRequest[];
 }
 
-const pathOf = (url: string) => new URL(url).pathname;
+const pathOf = (url: string) => {
+  const u = new URL(url);
+  return `${u.pathname}${u.search}`;
+};
 
-/** Matches `/api/v1/items/{id}` style templates against a concrete path. */
+/**
+ * Matches `/api/v1/items/{id}` style templates (and optional query parameters) against a concrete
+ * path+query string. When the template has no `?`, query parameters on `actual` are ignored so
+ * existing path-only expectations still match; when the template has `?`, query pairs must match.
+ */
 export function pathMatches(template: string, actual: string): boolean {
+  const [tplPath = '', tplQuery] = template.split('?');
+  const [actPath = '', actQuery] = actual.split('?');
   const re = new RegExp(
-    `^${template.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\\?\{[^}]+\\?\}/g, '[^/]+')}$`,
+    `^${tplPath.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\\?\{[^}]+\\?\}/g, '[^/]+')}$`,
   );
-  return re.test(actual);
+  if (!re.test(actPath)) return false;
+  if (tplQuery === undefined) return true;
+  if (actQuery === undefined) return false;
+  const expectedParams = new URLSearchParams(tplQuery);
+  const actualParams = new URLSearchParams(actQuery);
+  for (const [k, v] of expectedParams.entries()) {
+    if (!actualParams.getAll(k).includes(v)) return false;
+  }
+  return true;
 }
 
 function bodyOf(request: Request): unknown {
@@ -122,7 +139,8 @@ function bodyOf(request: Request): unknown {
 /**
  * Serves the case's "API responses" column (`GET /api/v1/x -> 200 {...}`) for every `/api/**` call
  * and records the requests. Unmocked calls answer 404 so that missing mocks surface as failures.
- * Later lines for the same endpoint are served in order (the last one repeats).
+ * Concrete paths take priority over `{param}` templates; later lines for the same endpoint are
+ * served in order (the last one repeats).
  */
 export async function mockDeviceApi(
   page: Page,
@@ -137,7 +155,9 @@ export async function mockDeviceApi(
     const path = pathOf(request.url());
     const method = request.method().toUpperCase();
     recorder.requests.push({ method, path, body: bodyOf(request) });
-    const candidates = mocks.filter((m) => m.method === method && pathMatches(m.path, path));
+    const allMatches = mocks.filter((m) => m.method === method && pathMatches(m.path, path));
+    const exactMatches = allMatches.filter((m) => !/\{[^}]+\}/.test(m.path));
+    const candidates = exactMatches.length ? exactMatches : allMatches;
     if (candidates.length === 0) {
       await route.fulfill({
         status: 404,
@@ -188,22 +208,33 @@ export async function expectApiRequests(
 ): Promise<void> {
   // Mutation runs check the agent's UI assertions only; the kit's own checks are trusted.
   if (currentMutant()) return;
+  const consumed = new Set<number>();
   for (const [index, exp] of testCase.expectedApi.entries()) {
-    await expect
-      .poll(
-        () =>
-          recorder.requests.some(
-            (r) =>
-              r.method === exp.method &&
-              pathMatches(exp.path, r.path) &&
-              (exp.body === undefined || isSubset(exp.body, r.body)),
-          ),
-        {
-          message: `[${testCase.id}] expected request: ${exp.raw}\nrecorded: ${JSON.stringify(recorder.requests)}`,
-          timeout,
-        },
-      )
-      .toBe(true);
+    const findMatch = () =>
+      recorder.requests.findIndex(
+        (r, idx) =>
+          !consumed.has(idx) &&
+          r.method === exp.method &&
+          pathMatches(exp.path, r.path) &&
+          (exp.body === undefined || isSubset(exp.body, r.body)),
+      );
+    let matchedIdx = -1;
+    try {
+      await expect
+        .poll(
+          () => {
+            matchedIdx = findMatch();
+            return matchedIdx >= 0;
+          },
+          { timeout },
+        )
+        .toBe(true);
+    } catch {
+      throw new Error(
+        `[${testCase.id}] expected request: ${exp.raw}\nrecorded: ${JSON.stringify(recorder.requests)}`,
+      );
+    }
+    consumed.add(matchedIdx);
     recordVerified(testCase, 'api', index);
   }
 }

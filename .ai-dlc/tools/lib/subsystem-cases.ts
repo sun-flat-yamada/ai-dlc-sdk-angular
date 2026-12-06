@@ -18,7 +18,7 @@ export interface ApiMockResponse {
   raw: string;
 }
 
-/** One expected CSS state (`[data-testid=save] { background-color: rgb(47, 140, 255) }`). */
+/** One expected CSS state (`[data-ui-id=save] { background-color: rgb(47, 140, 255) }`). */
 export interface CssExpectation {
   selector?: string;
   property: string;
@@ -114,14 +114,14 @@ export function parseRequirementIds(column: string, notes = ''): string[] {
   return [...new Set(ids)];
 }
 
-/** Splits a multi-line cell into items, removing list markers such as `1.`, `(2)`, `①`, `・`, `-`. */
+/** Splits a multi-line cell into items, removing list markers such as `1. `, `(2) `, `①`, `・`, `- `. */
 export function splitLines(text: string): string[] {
   return text
     .split(/\r?\n/)
     .map((l) =>
       l
         .trim()
-        .replace(/^(?:\(?\d+[.)．）]|[①-⑳]|[・\-*•])\s*/u, '')
+        .replace(/^(?:(?:\(?\d+[.)]|[-*])\s+|(?:\(?\d+[）]|[①-⑳・•])\s*)/u, '')
         .trim(),
     )
     .filter((l) => l.length > 0);

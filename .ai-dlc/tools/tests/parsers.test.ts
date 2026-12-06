@@ -190,10 +190,13 @@ describe('parseUsageFile', () => {
 });
 
 describe('subsystem kit helpers', () => {
-  it('matches path templates', () => {
+  it('matches path templates and query parameters (issue #37)', () => {
     expect(pathMatches('/api/v1/items/{id}', '/api/v1/items/42')).toBe(true);
     expect(pathMatches('/api/v1/items/{id}', '/api/v1/items/42/x')).toBe(false);
     expect(pathMatches('/api/v1/network/ipv4', '/api/v1/network/ipv4')).toBe(true);
+    expect(pathMatches('/api/v1/logs?limit=10', '/api/v1/logs?limit=10&sort=asc')).toBe(true);
+    expect(pathMatches('/api/v1/logs?limit=10', '/api/v1/logs?limit=20')).toBe(false);
+    expect(pathMatches('/api/v1/logs', '/api/v1/logs?limit=10')).toBe(true);
   });
 
   it('checks deep subsets', () => {
@@ -201,5 +204,62 @@ describe('subsystem kit helpers', () => {
     expect(isSubset({ a: 1 }, { a: 2 })).toBe(false);
     expect(isSubset([1, 2], [1, 2])).toBe(true);
     expect(isSubset([1], [1, 2])).toBe(false);
+  });
+
+  it('treats Playwright test.fail() (expectedStatus: failed) as failed (issue #31)', () => {
+    const r = parsePlaywrightReport(
+      JSON.stringify({
+        suites: [
+          {
+            title: 'f.spec.ts',
+            specs: [
+              {
+                title: '[ST-1] expected fail',
+                tests: [
+                  { status: 'expected', expectedStatus: 'failed', results: [{ status: 'failed' }] },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(r[0]?.status).toBe('failed');
+  });
+
+  it('preserves IPv4, decimals, negative numbers, and CSS custom properties in splitLines (issue #32)', async () => {
+    const { splitLines } = await import('../lib/subsystem-cases.js');
+    expect(
+      splitLines('192.168.1.10\n1.5 V\n-10 dBm\n--accent-color: #fff\n1. step one\n- bullet'),
+    ).toEqual(['192.168.1.10', '1.5 V', '-10 dBm', '--accent-color: #fff', 'step one', 'bullet']);
+  });
+
+  it('handles circular $ref without stack overflow in propertiesOf / requiredOf (issue #35)', async () => {
+    const { propertiesOf, requiredOf } = await import('../lib/openapi-draft.js');
+    const doc = {
+      components: {
+        schemas: {
+          Node: {
+            type: 'object',
+            required: ['id'],
+            properties: { id: { type: 'string' } },
+            allOf: [{ $ref: '#/components/schemas/Node' }],
+          },
+        },
+      },
+    };
+    const props = propertiesOf(doc, { $ref: '#/components/schemas/Node' });
+    expect([...props.keys()]).toEqual(['id']);
+    expect(requiredOf(doc, { $ref: '#/components/schemas/Node' })).toEqual(['id']);
+  });
+
+  it('extracts data-ui-id and uiId from inline and external templates (issue #36)', async () => {
+    const { extractComponent } = await import('../lib/reverse-doc-facts.js');
+    const comp = extractComponent(
+      `@Component({ selector: 'app-demo', template: '<app-panel-button uiId="save-btn"></app-panel-button>' })
+       export class DemoComponent {}`,
+      `<div data-ui-id="status-banner"></div>`,
+    );
+    expect(comp?.uiIds).toEqual(['save-btn', 'status-banner']);
   });
 });
