@@ -4,7 +4,7 @@
 ARG NODE_IMAGE=node:24-bookworm-slim
 FROM ${NODE_IMAGE}
 
-ARG PLAYWRIGHT_VERSION=1.65.1
+ARG PLAYWRIGHT_VERSION=1.65.2
 ARG COPILOT_CLI_VERSION=1.0.114
 # Optional second Node.js for an Angular version that cannot run on the image's Node (Angular 12
 # needs Node 12 or 14): a major ("14") or an exact version ("14.21.3"). Set by aidlc:install.
