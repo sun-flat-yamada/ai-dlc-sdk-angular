@@ -310,9 +310,10 @@ describe('install', () => {
     );
     // exceljs override is migrated when exceljs is added.
     const pkg = JSON.parse(readFileSync(path.join(repo.dir, 'package.json'), 'utf8')) as {
-      overrides?: { exceljs?: { uuid?: string } };
+      overrides?: { exceljs?: { uuid?: string; unzipper?: string } };
     };
     expect(pkg.overrides?.exceljs?.uuid).toBeDefined();
+    expect(pkg.overrides?.exceljs?.unzipper).toBeDefined();
 
     // Fresh merge without existing @playwright/test pins exact version (no caret).
     const fresh = mergePackageJson(

@@ -209,8 +209,31 @@ describe('sandbox definition', () => {
     const lock = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8')) as {
       packages: Record<string, { version: string }>;
     };
+    const dockerfile = readFileSync(path.join(REPO_ROOT, '.devcontainer/Dockerfile'), 'utf8');
+    const locked = lock.packages['node_modules/@playwright/test']?.version;
     const pinned = /"PLAYWRIGHT_VERSION":\s*"([^"]+)"/.exec(devcontainer)?.[1];
-    expect(pinned).toBe(lock.packages['node_modules/@playwright/test']?.version);
+    const dockerPinned = /^ARG PLAYWRIGHT_VERSION=([^\s]+)/m.exec(dockerfile)?.[1];
+    expect(pinned).toBe(locked);
+    expect(dockerPinned).toBe(locked);
+  });
+
+  it('groups github/codeql-action updates together in dependabot.yml', () => {
+    const dependabot = parse(
+      readFileSync(path.join(REPO_ROOT, '.github/dependabot.yml'), 'utf8'),
+    ) as {
+      updates: Array<{
+        'package-ecosystem': string;
+        groups?: Record<string, { patterns?: string[] }>;
+      }>;
+    };
+    const actionsEntry = dependabot.updates.find(
+      (u) => u['package-ecosystem'] === 'github-actions',
+    );
+    expect(actionsEntry?.groups).toBeDefined();
+    const patterns = Object.values(actionsEntry?.groups ?? {}).flatMap((g) => g.patterns ?? []);
+    expect(
+      patterns.some((p) => ['*', 'github/codeql-action*', 'github/codeql-action/*'].includes(p)),
+    ).toBe(true);
   });
 
   it('declares the sandbox kind the harness expects and least-privilege run arguments', () => {
