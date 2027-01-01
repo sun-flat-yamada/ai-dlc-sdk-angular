@@ -16,6 +16,9 @@ updates:
         patterns: ['vitest', '@vitest/*', '@playwright/test', 'jsdom']
       lint:
         patterns: ['eslint', '@eslint/*', 'typescript-eslint', 'prettier']
+      other-minor-patch:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
     ignore:
       # Angular pins the TypeScript minor; update it together with Angular.
       - dependency-name: typescript
@@ -28,6 +31,9 @@ updates:
     commit-message:
       prefix: 'ci(deps)'
     labels: [dependencies, github-actions]
+    groups:
+      actions:
+        patterns: ['*']
 
   - package-ecosystem: docker
     directory: /.devcontainer
